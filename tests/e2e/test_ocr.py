@@ -51,6 +51,13 @@ with display(), sync_playwright() as pw:
         pg.click('#ocrActions button:has-text("不用了")')
         check('not_now_remembered', ev('[document.querySelector("#ocrCard").hidden, localStorage.getItem("ocrOffered")]') == [True, '1'])
 
+        # ---- 框选识别 before the add-on is there: it offers to install it
+        pg.wait_for_function('!document.querySelector("#boxOcrBtn").hidden', timeout=30000)
+        check('scan_offers_box_reading', pg.text_content('#boxOcrBtn') == '框选识别文字')
+        pg.click('#boxOcrBtn'); pg.wait_for_selector('#askDlg:not([hidden])')
+        check('box_needs_the_add_on', pg.text_content('#askTitle') == '需要先安装文字识别', pg.text_content('#askTitle'))
+        ev('() => { [...document.querySelectorAll("#askActions button")].find(b => b.textContent === "取消").click(); }')
+
         # ---- installed from the side bar
         pg.click('#ocrToggle')
         pg.wait_for_function('document.querySelector("#ocrTitle").textContent === "文字识别已安装"', timeout=180000)
@@ -71,6 +78,31 @@ with display(), sync_playwright() as pw:
 
         dismiss('install')
 
+        # ---- 框选识别: a box around the first line of the scan; the words in a window, corrected there, copied
+        pg.wait_for_function('!document.querySelector("#boxOcrBtn").hidden', timeout=30000)
+        pg.click('#boxOcrBtn')
+        x, y, w, h = ev('(() => { const r = document.querySelector("#pageWrap").getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()')
+        pg.mouse.move(x + 0.06 * w, y + 0.10 * h); pg.mouse.down(); pg.mouse.move(x + 0.62 * w, y + 0.17 * h, steps=8); pg.mouse.up()
+        pg.wait_for_function('!document.querySelector("#boxDlg").hidden && !document.querySelector("#boxText").readOnly', timeout=180000)
+        pg.screenshot(path=str(OUT / 'box-result.png'))
+        got = ev('document.querySelector("#boxText").value')
+        check('box_reads_the_line', SAMPLE in flat(got) and 'Scanned' not in got, got)
+        pg.fill('#boxText', got + '!')
+        ev('navigator.clipboard.writeText("")'); pg.click('#boxCopy'); pg.wait_for_timeout(300)
+        check('box_copies_what_is_in_the_window', [ev('navigator.clipboard.readText()'), ev('document.querySelector("#boxDlg").hidden')] == [got + '!', True],
+              [ev('navigator.clipboard.readText()'), ev('document.querySelector("#boxDlg").hidden')])
+        # an English line on the next page, from the right-click menu
+        pg.click('#nextPage'); pg.wait_for_function('state.currentPage === 2 && !document.querySelector("#boxOcrBtn").hidden', timeout=30000)
+        x, y, w, h = ev('(() => { const r = document.querySelector("#pageWrap").getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()')
+        pg.mouse.click(x + 0.5 * w, y + 0.5 * h, button='right'); pg.click('.ctx .ctx-item:has-text("框选识别文字")')
+        pg.mouse.move(x + 0.06 * w, y + 0.10 * h); pg.mouse.down(); pg.mouse.move(x + 0.9 * w, y + 0.17 * h, steps=8); pg.mouse.up()
+        pg.wait_for_function('!document.querySelector("#boxDlg").hidden && !document.querySelector("#boxText").readOnly', timeout=180000)
+        got = ev('document.querySelector("#boxText").value')
+        check('box_reads_english', got == 'Text recognition test', got)
+        pg.click('#boxClose')
+        pg.click('#boxOcrBtn'); pg.keyboard.press('Escape')
+        check('esc_leaves_box_mode', not ev('!!document.querySelector("#boxLayer")'))
+
         def recognize(name, langs, out='pdf', fname=None):
             pg.click(f'.doc-tab:has-text("{name}") .doc-tab-name') if ev('docs.length > 1') else None
             pg.wait_for_function('state.fileName === %r' % name, timeout=30000)
@@ -85,6 +117,11 @@ with display(), sync_playwright() as pw:
             dismiss(name)
             return got
 
+        # 文字识别 starts with all three languages ticked (Thai is not read unless picked)
+        pg.click('.tab-btn[data-mode=ocr]'); pg.wait_for_timeout(300)
+        picked = ev('[...document.querySelectorAll("input[name=ocrLang]:checked")].map(b => b.value)')
+        check('all_languages_ticked_at_first', picked == ['chi_sim', 'eng', 'tha'], picked)
+        pg.click('.tab-btn[data-mode=view]'); pg.wait_for_timeout(300)
         ev(CATCH_DOWNLOADS)
         got = recognize('scan_zh_en.pdf', ['chi_sim', 'eng'])
         text = flat(pdf_text(OUT / 'scan_zh_en.pdf.pdf'))
@@ -102,6 +139,16 @@ with display(), sync_playwright() as pw:
             pg.wait_for_function('state.fileName === %r' % name, timeout=30000)
         recognize('scan_th.pdf', ['tha'])
         check('thai', 'ทดสอบ' in flat(pdf_text(OUT / 'scan_th.pdf.pdf')), flat(pdf_text(OUT / 'scan_th.pdf.pdf'))[:60])
+        # 框选识别 reads Thai whatever is ticked in 文字识别
+        ev('(langs) => { document.querySelectorAll("input[name=ocrLang]").forEach(b => { b.checked = langs.includes(b.value); b.dispatchEvent(new Event("change")); }); }', ['chi_sim', 'eng'])
+        pg.click('.tab-btn[data-mode=view]'); pg.wait_for_function('!document.querySelector("#boxOcrBtn").hidden', timeout=30000)
+        pg.click('#boxOcrBtn')
+        x, y, w, h = ev('(() => { const r = document.querySelector("#pageWrap").getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()')
+        pg.mouse.move(x + 0.06 * w, y + 0.10 * h); pg.mouse.down(); pg.mouse.move(x + 0.9 * w, y + 0.17 * h, steps=8); pg.mouse.up()
+        pg.wait_for_function('!document.querySelector("#boxDlg").hidden && !document.querySelector("#boxText").readOnly', timeout=180000)
+        got = ev('document.querySelector("#boxText").value')
+        check('box_reads_thai_even_unticked', got == 'ทดสอบการอ่านข้อความ', got)
+        pg.click('#boxClose')
         recognize('scan_rot.pdf', ['chi_sim'])
         check('turned_page', SAMPLE in flat(pdf_text(OUT / 'scan_rot.pdf.pdf')), flat(pdf_text(OUT / 'scan_rot.pdf.pdf'))[:60])
         recognize('scan_offset.pdf', ['chi_sim', 'eng'])

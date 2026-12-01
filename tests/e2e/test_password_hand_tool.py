@@ -97,6 +97,10 @@ with display(), sync_playwright() as pw:
         box = pg.locator('#stage').bounding_box()
         cx, cy = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
         ev('document.querySelector("#stage").scrollTo(300, 300)'); pg.wait_for_timeout(100)
+        # A press on the page's words selects them, so the hand starts on blank paper near the middle
+        cx, cy = ev('''([x, y]) => { for (let d = 0; d < 300; d += 10) for (const [dx, dy] of [[0, d], [0, -d], [d, 0], [-d, 0]]) {
+                      const el = document.elementFromPoint(x + dx, y + dy); if (el && !el.closest('.text-layer span')) return [x + dx, y + dy]; }
+                    return [x, y]; }''', [cx, cy])
         pg.mouse.move(cx, cy); pg.mouse.move(cx + 2, cy + 2)
         check('hand_cursor_over_a_large_page', ev('document.querySelector("#stage").classList.contains("can-pan")'))
         before = ev('[document.querySelector("#stage").scrollLeft, document.querySelector("#stage").scrollTop]')

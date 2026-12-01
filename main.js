@@ -1,5 +1,5 @@
 // GR Acrobat — main process. 龙禹良制作
-const { app, BrowserWindow, ipcMain, nativeTheme, Tray, Menu, protocol, net, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeTheme, Tray, Menu, protocol, net, shell, dialog, safeStorage } = require('electron');
 const { pathToFileURL } = require('url');
 const path = require('path');
 const fs = require('fs');
@@ -76,6 +76,15 @@ const MESSAGES = {
   '没有开始安装：Windows 询问时选了「否」': ['Not installed: "No" was chosen when Windows asked.', 'ไม่ได้ติดตั้ง: เลือก “ไม่” เมื่อ Windows ถาม'],
   '打开 {app}': ['Open {app}', 'เปิด {app}'],
   '退出': ['Quit', 'ออก'],
+  '还没有填 AI 的密钥。': ["The AI key hasn't been filled in yet.", 'ยังไม่ได้ใส่คีย์ AI'],
+  'AI 接口地址不对。': ['The AI address is not right.', 'ที่อยู่ AI ไม่ถูกต้อง'],
+  '连不上 AI 服务，请检查网络和接口地址。': ["Couldn't reach the AI service. Check the internet connection and the address.", 'เชื่อมต่อบริการ AI ไม่ได้ ตรวจสอบอินเทอร์เน็ตและที่อยู่'],
+  'AI 密钥不对，或者没有使用这个模型的权限。': ["The AI key is wrong, or it may not use this model.", 'คีย์ AI ไม่ถูกต้อง หรือไม่มีสิทธิ์ใช้โมเดลนี้'],
+  '没有这个模型：{model}': ['There is no such model: {model}', 'ไม่มีโมเดลนี้: {model}'],
+  'AI 服务太忙，或者账户额度用完了，请稍后再试。': ['The AI service is busy, or the account has run out of credit. Try again later.', 'บริการ AI ไม่ว่าง หรือเครดิตในบัญชีหมด ลองใหม่ภายหลัง'],
+  'AI 服务返回错误（{code}）：{msg}': ['The AI service returned an error ({code}): {msg}', 'บริการ AI แจ้งข้อผิดพลาด ({code}): {msg}'],
+  'AI 不肯识别这张图片。': ['The AI declined to read this picture.', 'AI ปฏิเสธที่จะอ่านรูปนี้'],
+  'AI 识别没有完成：{msg}': ["AI recognition didn't finish: {msg}", 'การอ่านด้วย AI ไม่สำเร็จ: {msg}'],
 };
 function mt(zh, vars) {
   const tr = MESSAGES[zh];
@@ -610,6 +619,89 @@ function updateTray(on) {
     { label: mt('退出'), click: () => app.quit() },
   ]));
 }
+
+/* ---------- AI 识别 (optional) ---------- */
+// A box in 框选识别 can be read by an AI service the person set up (AI 识别设置): Anthropic's Claude through its official
+// SDK, or any service with an OpenAI-style chat interface (an address, a key and a model name). The program goes online
+// only when AI is picked in the box's window, and sends only the picture of the box. The key is kept encrypted by Windows
+// (safeStorage) in settings.json and never reaches the page. GR_AI_ANTHROPIC_URL (the tests) points Claude at a stand-in.
+const AI_PROMPT = 'Transcribe all of the text in this image exactly as it is written, keeping its line breaks. It may be in Thai, ' +
+  'Chinese, English or a mix, with numbers, printed or handwritten. Reply with the text only: no introduction, notes or ' +
+  'translation. Where a character is hard to read, give your best reading.';
+function aiSettings() {
+  const a = readSettings().ai || {};
+  return { provider: a.provider === 'openai' ? 'openai' : 'anthropic', model: a.model || 'claude-opus-5-5', baseUrl: a.baseUrl || '', key: a.key || '', plainKey: !!a.plainKey };
+}
+function aiKey(a) {
+  if (!a.key) return '';
+  try { return a.plainKey ? a.key : safeStorage.decryptString(Buffer.from(a.key, 'base64')); } catch { return ''; }
+}
+ipcMain.handle('ai:get', () => { const a = aiSettings(); return { provider: a.provider, model: a.model, baseUrl: a.baseUrl, hasKey: !!aiKey(a) }; });
+// { provider, model, baseUrl, apiKey (empty: keep the saved one), clearKey }
+ipcMain.handle('ai:set', (_e, v) => {
+  const cur = readSettings().ai || {};
+  const next = { provider: v.provider === 'openai' ? 'openai' : 'anthropic', model: String(v.model || '').trim().slice(0, 200), baseUrl: String(v.baseUrl || '').trim().slice(0, 500) };
+  const typed = String(v.apiKey || '').trim();
+  if (v.clearKey) Object.assign(next, { key: '', plainKey: false });
+  else if (!typed) Object.assign(next, { key: cur.key || '', plainKey: !!cur.plainKey });
+  else if (safeStorage.isEncryptionAvailable()) Object.assign(next, { key: safeStorage.encryptString(typed).toString('base64'), plainKey: false });
+  else Object.assign(next, { key: typed, plainKey: true });   // no encryption on this system (development on Linux)
+  writeSettings({ ai: next });
+  return true;
+});
+// png: the picture to read, or null for a connection test (a one-word reply). → its text; an Error for the person otherwise
+async function aiAsk(png, model) {
+  const a = aiSettings();
+  const key = aiKey(a);
+  if (!key) throw shownError(mt('还没有填 AI 的密钥。'));
+  model = model || a.model;
+  const data = png ? Buffer.from(png).toString('base64') : null;
+  const ask = data ? AI_PROMPT : 'Reply with the single word OK.';
+  if (a.provider === 'openai') {
+    if (!/^https?:\/\/\S+$/i.test(a.baseUrl)) throw shownError(mt('AI 接口地址不对。'));
+    let res;
+    try {
+      res = await net.fetch(a.baseUrl.replace(/\/+$/, '') + '/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: data
+          ? [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: `data:image/png;base64,${data}` } }] : ask }] }),
+      });
+    } catch { throw shownError(mt('连不上 AI 服务，请检查网络和接口地址。')); }
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 401 || res.status === 403) throw shownError(mt('AI 密钥不对，或者没有使用这个模型的权限。'));
+    if (!res.ok) throw shownError(mt('AI 服务返回错误（{code}）：{msg}', { code: res.status, msg: (body.error && body.error.message) || res.statusText }));
+    const text = body.choices && body.choices[0] && body.choices[0].message && body.choices[0].message.content;
+    return typeof text === 'string' ? text : Array.isArray(text) ? text.map((part) => part.text || '').join('') : '';
+  }
+  const Anthropic = require('@anthropic-ai/sdk').default;   // loaded on first use, not at start-up
+  const client = new Anthropic({ apiKey: key, baseURL: process.env.GR_AI_ANTHROPIC_URL || undefined, timeout: 120000 });
+  // Claude Opus 5.5 and Sonnet 5.5: a declined request is answered by a fallback model instead of failing
+  const fallback = model === 'claude-opus-5-5' || model === 'claude-sonnet-5-5';
+  let msg;
+  try {
+    msg = await client.beta.messages.create({
+      model,
+      max_tokens: 16000,
+      output_config: { effort: 'low' },               // copying text needs no long thinking: faster and cheaper
+      ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+      messages: [{ role: 'user', content: data
+        ? [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data } }, { type: 'text', text: ask }] : ask }],
+    });
+  } catch (err) {
+    if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) throw shownError(mt('AI 密钥不对，或者没有使用这个模型的权限。'));
+    if (err instanceof Anthropic.NotFoundError) throw shownError(mt('没有这个模型：{model}', { model }));
+    if (err instanceof Anthropic.RateLimitError) throw shownError(mt('AI 服务太忙，或者账户额度用完了，请稍后再试。'));
+    if (err instanceof Anthropic.APIConnectionError) throw shownError(mt('连不上 AI 服务，请检查网络和接口地址。'));
+    if (err instanceof Anthropic.APIError) throw shownError(mt('AI 服务返回错误（{code}）：{msg}', { code: err.status || '', msg: err.message }));
+    throw err;
+  }
+  if (msg.stop_reason === 'refusal') throw shownError(mt('AI 不肯识别这张图片。'));
+  return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+}
+const aiAnswer = (job) => job.then((text) => ({ text: text.trim() }), (err) => ({ error: err.shown ? err.message : mt('AI 识别没有完成：{msg}', { msg: err.message }) }));
+ipcMain.handle('ai:read', (_e, png, model) => aiAnswer(aiAsk(png, model)));
+ipcMain.handle('ai:test', () => aiAnswer(aiAsk(null)));
 
 /* ---------- Single instance ---------- */
 const startup = parseArgs(process.argv);

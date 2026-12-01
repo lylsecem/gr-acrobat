@@ -27,6 +27,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   writePdf: (file, bytes) => ipcRenderer.invoke('convert:write-pdf', file, bytes),
   chooseFolder: (start) => ipcRenderer.invoke('convert:folder', start),
   getSettings: () => ipcRenderer.invoke('settings:get'),
+  // AI 识别: its settings (the key never comes back: hasKey only), saving them ({ provider, model, baseUrl, apiKey,
+  // clearKey }), reading a picture (PNG bytes; model optional) and a connection test: { text } or { error }
+  aiGet: () => ipcRenderer.invoke('ai:get'),
+  aiSet: (v) => ipcRenderer.invoke('ai:set', v),
+  aiRead: (png, model) => ipcRenderer.invoke('ai:read', png, model),
+  aiTest: () => ipcRenderer.invoke('ai:test'),
   setResident: (on) => ipcRenderer.invoke('settings:set-resident', on),
   setLang: (lang) => ipcRenderer.invoke('settings:set-lang', lang),
   perf: (label) => ipcRenderer.send('perf', label),

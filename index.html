@@ -238,6 +238,7 @@
   }
   .zoomgroup { display: flex; align-items: center; gap: 4px; }
   .tb-sep { width: 1px; height: 20px; margin: 0 4px; background: var(--rule); }
+  .rot-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
   .stage {
     flex: 1 1 auto; display: flex; justify-content: safe center; align-items: safe center;
@@ -245,6 +246,34 @@
   }
   .page-wrap { position: relative; line-height: 0; background: #fff; box-shadow: 0 0 0 1px var(--page-edge); }
   .page-wrap canvas { display: block; }
+  /* Selectable text over the page (pdf.js text layer): the letters are invisible, only the selection shows. Only the
+     page's text is selectable; the rest of the window is not, so Ctrl+A and dragging take just the page's words. */
+  .app { user-select: none; -webkit-user-select: none; }
+  .app input, .app textarea { user-select: text; -webkit-user-select: text; }
+  .text-layer {
+    position: absolute; inset: 0; overflow: hidden; line-height: 1; text-align: initial; z-index: 1;
+    -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0;
+    user-select: text; -webkit-user-select: text;
+  }
+  /* pdf.js lays the words out upright and labels the turn of the page (its own and 向左 / 向右旋转); they turn here */
+  .text-layer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+  .text-layer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+  .text-layer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+  .text-layer span, .text-layer br { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0% 0%; }
+  .text-layer ::selection { background: rgba(0, 92, 230, 0.28); }
+  .text-layer br::selection { background: transparent; }
+  .text-layer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: -1; cursor: default; user-select: none; }
+  .text-layer .endOfContent.active { top: 0; }      /* while dragging: the gaps between words keep the selection going */
+  /* 框选识别: a box dragged over a scan or a picture is read by text recognition */
+  .box-layer { position: absolute; inset: 0; z-index: 2; cursor: crosshair; touch-action: none; }
+  .box-sel { position: absolute; border: 2px solid #0a5ce6; background: rgba(10, 92, 230, 0.12); pointer-events: none; }
+  .box-engine { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--muted); font-size: 13px; }
+  .box-engine select { flex: 1 1 auto; height: 30px; font-size: 13px; }
+  .pd.ai-dlg { width: min(480px, 100%); }
+  .ai-dlg .pd-actions .spacer { flex: 1 1 auto; }
+  .box-result { width: 100%; min-height: 120px; max-height: 50vh; padding: 8px 10px; resize: vertical;
+    border: 1px solid var(--control); border-radius: var(--radius-control); background: var(--sheet); color: var(--text);
+    font: 14px/1.5 var(--font-ui); }
   .stage-empty { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 360px; text-align: center; }
   .stage-empty .empty-title { font-size: 16px; font-weight: 600; line-height: 24px; }
   .stage-empty .hint { color: var(--muted); font-size: 14px; }
@@ -389,7 +418,8 @@
   .pv { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; background: rgba(10, 12, 11, 0.9); }
   .pv-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 16px; color: #f2f2f2; font-size: 14px; }
   .pv-stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; }
-  .pv-stage canvas { background: #fff; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
+  .pv-stage canvas { background: #fff; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); cursor: crosshair; touch-action: none; }
+  .pv-box { position: absolute; border: 2px solid #e5484d; background: rgba(229, 72, 77, 0.08); pointer-events: none; }
   .pv-nav {
     position: absolute; top: 50%; transform: translateY(-50%);
     width: 44px; height: 64px; border: 0; border-radius: var(--radius-card);
@@ -430,6 +460,7 @@
   /* Hand tool: a page larger than the view is dragged around with the left button (as in Photoshop). */
   .stage.can-pan, .stage.can-pan * { cursor: grab; }
   .stage.panning, .stage.panning * { cursor: grabbing; }
+  .stage:not(.panning) .text-layer span, .stage:not(.panning) .text-layer br { cursor: text; }   /* over words: the I-beam, also on a page larger than the view */
 
   #printArea { display: none; }
   @media print {
@@ -570,6 +601,7 @@
     <div class="side-foot">
       <label class="resident" id="residentRow" hidden><input type="checkbox" id="residentToggle"><span><b style="font-weight:500;color:var(--text)">开机后台预加载</b>旧电脑、机械硬盘打开更快</span></label>
       <div class="addon-row" id="ocrRow" hidden><span>文字识别<b id="ocrState"></b></span><button class="btn ghost small" id="ocrToggle"></button></div>
+      <div class="addon-row" id="aiRow" hidden><span>AI 识别<b id="aiState"></b></span><button class="btn ghost small" id="aiSetBtn">设置</button></div>
       Ctrl+O 打开文件<br>Ctrl+P 打印
       <div class="lang-row" role="group" aria-label="语言">
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c-1.9 2-2.75 4-2.75 6.25S6.1 12.25 8 14.25M8 1.75c1.9 2 2.75 4 2.75 6.25S9.9 12.25 8 14.25"/></svg>
@@ -621,7 +653,15 @@
           <button class="btn small" id="zoomFit">适合宽度</button>
           <button class="btn icon small" id="zoomIn" title="放大">＋</button>
         </div>
+        <span class="tb-sep"></span>
+        <div class="zoomgroup">
+          <button class="btn icon small rot-btn" id="rotL" title="向左旋转" aria-label="向左旋转"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6.5A5 5 0 1 1 4 11.25"/><path d="M3.25 2.75v3.75H7"/></svg></button>
+          <button class="btn icon small rot-btn" id="rotR" title="向右旋转" aria-label="向右旋转"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 6.5A5 5 0 1 0 12 11.25"/><path d="M12.75 2.75v3.75H9"/></svg></button>
+        </div>
         <span class="nudge" id="zoomLabel"></span>
+        <span class="nudge no-text" id="noTextNote" hidden title="扫描件里的字是图片，用「框选识别文字」框住要的字，就能识别出来复制。">这一页是扫描的图片，不能直接选文字</span>
+        <span class="nudge" id="rotNote" hidden></span>
+        <button class="btn small" id="boxOcrBtn" hidden title="在页面上拖出一个框，识别框里的字，再复制（Esc 取消）">框选识别文字</button>
       </div>
       <div class="stage" id="stage">
         <div class="stage-empty" id="stageEmpty">
@@ -686,6 +726,7 @@
       <div class="pv-bar">
         <span id="pvLabel"></span>
         <span class="spacer"></span>
+        <button class="btn small" id="pvSplit" disabled title="先在页面上拖出一个框，框住要分出去的内容">拆分到新页面</button>
         <button class="btn small" id="pvRotL">向左旋转</button>
         <button class="btn small" id="pvRotR">向右旋转</button>
         <button class="btn small danger" id="pvDel">删除此页</button>
@@ -694,6 +735,7 @@
       <div class="pv-stage" id="pvStage">
         <button class="pv-nav l" id="pvPrev" title="上一页">‹</button>
         <canvas id="pvCanvas"></canvas>
+        <div class="pv-box" id="pvBox" hidden></div>
         <button class="pv-nav r" id="pvNext" title="下一页">›</button>
       </div>
     </div>
@@ -807,6 +849,40 @@
     </div>
   </form>
 </div>
+<div class="pd-back" id="boxDlg" hidden>
+  <div class="pd" role="dialog" aria-modal="true" aria-labelledby="boxTitle">
+    <div class="pd-title" id="boxTitle">识别结果</div>
+    <div class="pd-note" id="boxNote" style="margin-bottom:10px"></div>
+    <label class="box-engine">识别方式 <select id="boxEngine"></select></label>
+    <textarea class="box-result" id="boxText" spellcheck="false" aria-label="识别结果"></textarea>
+    <div class="pd-actions" style="margin-top:16px">
+      <button class="btn" id="boxClose">关闭</button>
+      <button class="btn primary" id="boxCopy" disabled>复制</button>
+    </div>
+  </div>
+</div>
+<div class="pd-back" id="aiDlg" hidden>
+  <form class="pd ai-dlg" id="aiForm" role="dialog" aria-modal="true" aria-labelledby="aiTitle">
+    <div class="pd-title" id="aiTitle">AI 识别设置</div>
+    <div class="pd-note" style="margin-bottom:16px">在「框选识别文字」的结果窗口里选了 AI，程序才会联网，并且只发送框住的那块图片。费用由服务商按它的价格从你的账户扣。</div>
+    <div class="pd-group"><div class="pd-label">服务</div>
+      <select id="aiProvider"><option value="anthropic">Anthropic（Claude）</option><option value="openai">其他（兼容 OpenAI 接口的服务）</option></select></div>
+    <div class="pd-group" id="aiUrlGroup" hidden><div class="pd-label">接口地址</div>
+      <input class="pw-input" id="aiUrl" placeholder="例如 https://api.example.com/v1" autocomplete="off" spellcheck="false"></div>
+    <div class="pd-group"><div class="pd-label">API 密钥</div>
+      <input class="pw-input" type="password" id="aiKey" autocomplete="off" spellcheck="false" aria-label="API 密钥"></div>
+    <div class="pd-group"><div class="pd-label">默认模型</div>
+      <input class="pw-input" id="aiModel" list="aiModels" autocomplete="off" spellcheck="false" aria-label="默认模型"><datalist id="aiModels"></datalist></div>
+    <div class="pd-progress" id="aiMsg"></div>
+    <div class="pd-actions">
+      <button type="button" class="btn" id="aiTest">测试</button>
+      <button type="button" class="btn" id="aiClearKey">清除密钥</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" id="aiCancel">取消</button>
+      <button type="submit" class="btn primary">保存</button>
+    </div>
+  </form>
+</div>
 <div class="pd-back" id="askDlg" hidden>
   <div class="pd" role="alertdialog" aria-modal="true" aria-labelledby="askTitle" aria-describedby="askText">
     <div class="pd-title" id="askTitle"></div>
@@ -872,6 +948,7 @@ const state = {
   thumbObserver: null,
   selected: new Set(),
   fitMode: 'page',  // open documents whole; 适合宽度 switches to width
+  rotation: 0,      // 向左 / 向右旋转: how far the pages are turned on screen (the file is not changed)
 };
 
 const MODE_NAMES = { view: '查看', convert: '转换', merge: '合并拆分', ocr: '文字识别' };
@@ -1092,7 +1169,9 @@ async function openPdfSource(params, name, path = null) {
 // or the tab's right-click menu). state shows the front tab; the others keep their page, zoom and selection here.
 const docs = [];                                    // { id, doc, password, fileName, filePath, …VIEW_FIELDS }
 let activeDocId = 0, docCounter = 0;
-const VIEW_FIELDS = ['currentPage', 'scale', 'fitScale', 'fitMode', 'selected'];
+const VIEW_FIELDS = ['currentPage', 'scale', 'fitScale', 'fitMode', 'selected', 'rotation'];
+// A page as the front document shows it: its own turn (/Rotate) and the one picked with 向左 / 向右旋转.
+const viewRotation = (page) => ((page.rotate || 0) + state.rotation) % 360;
 const activeDoc = () => docs.find((d) => d.id === activeDocId) || null;
 // Windows ignores case in file names: C:\A.pdf and c:\a.PDF are the same file.
 const samePath = (a, b) => (/^win/i.test(navigator.platform) ? a.toLowerCase() === b.toLowerCase() : a === b);
@@ -1105,7 +1184,7 @@ function stashActive() {
   d.scroll = [stageEl.scrollLeft, stageEl.scrollTop];
 }
 function addDoc(o) {
-  const d = { id: ++docCounter, currentPage: 1, scale: 1, fitScale: 0, fitMode: 'page', selected: new Set(), fitted: true, ...o };
+  const d = { id: ++docCounter, currentPage: 1, scale: 1, fitScale: 0, fitMode: 'page', selected: new Set(), rotation: 0, fitted: true, ...o };
   docs.push(d);
   return showDoc(d, 'view');
 }
@@ -1132,6 +1211,7 @@ async function showDoc(d, screen) {
   if (!d.fitted && d.scroll && d.id === activeDocId) [stageEl.scrollLeft, stageEl.scrollTop] = d.scroll;
 }
 async function closeDoc(d) {
+  if (d.rotTimer) { clearTimeout(d.rotTimer); d.rotTimer = null; await saveRotation(d); }
   const i = docs.indexOf(d);
   if (i < 0) return;
   if (ocrJob && ocrJob.doc === d.doc) ocrJob.stop();
@@ -1153,7 +1233,7 @@ async function closeDocs(list) {
 }
 function showNoDoc() {
   if (state.renderTask) { try { state.renderTask.cancel(); } catch (e) {} }
-  Object.assign(state, { pdfDoc: null, password: '', fileName: '', filePath: null, numPages: 0, currentPage: 1, selected: new Set() });
+  Object.assign(state, { pdfDoc: null, password: '', fileName: '', filePath: null, numPages: 0, currentPage: 1, selected: new Set(), rotation: 0 });
   if (state.thumbObserver) state.thumbObserver.disconnect();
   $('#rail').querySelectorAll('.thumb').forEach((n) => n.remove());
   const blank = document.createElement('canvas');     // lets the last page's drawing go
@@ -1209,15 +1289,16 @@ document.addEventListener('keydown', (e) => {
   }
 });
 // 合并拆分 rewrote a file that is open in a tab: the tab shows the file as it now is.
-async function reloadDocFile(path, bytes) {
+// turned: a turn of the pages now written into the file, no longer to be added on screen (向左 / 向右旋转).
+async function reloadDocFile(path, bytes, turned = 0) {
   const d = docAt(path);
   if (!d) return;
-  const { doc } = await loadPdf({ data: bytes }, d.fileName).result;
+  const { doc } = await loadPdf({ data: bytes.slice() }, d.fileName).result;
   if (!docs.includes(d)) { doc.destroy(); return; }
   const front = d.id === activeDocId;
   if (front) { stashActive(); activeDocId = 0; }
   const old = d.doc;
-  Object.assign(d, { doc, password: '', selected: new Set(), currentPage: Math.min(d.currentPage, doc.numPages) });
+  Object.assign(d, { doc, password: '', selected: new Set(), currentPage: Math.min(d.currentPage, doc.numPages), rotation: (d.rotation - turned + 360) % 360 });
   if (front) await showDoc(d); else renderTabs();
   old.destroy();
 }
@@ -1319,7 +1400,8 @@ async function renderMainPage(num, fit, { land, keep } = {}) {
   let page;
   try { page = await doc.getPage(num); } catch (err) { if (doc !== state.pdfDoc) return; throw err; }   // closed meanwhile
   if (doc !== state.pdfDoc || num !== state.currentPage) return;   // a newer call asked for another page
-  const viewportBase = page.getViewport({ scale: 1 });
+  const rotation = viewRotation(page);
+  const viewportBase = page.getViewport({ scale: 1, rotation });
 
   if (fit || !state.fitScale) {
     const st = $('#stage');
@@ -1331,7 +1413,7 @@ async function renderMainPage(num, fit, { land, keep } = {}) {
 
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   // A picture is drawn no finer than its own pixels; the screen stretches it beyond that.
-  const viewport = page.getViewport({ scale: doc.isImage ? Math.min(state.scale * dpr, doc.maxScale) : state.scale * dpr });
+  const viewport = page.getViewport({ scale: doc.isImage ? Math.min(state.scale * dpr, doc.maxScale) : state.scale * dpr, rotation });
   // A fresh canvas each time, put on screen at once (the page paints in) or, with keep, once it is done.
   const canvas = document.createElement('canvas');
   canvas.id = 'pageCanvas';
@@ -1340,6 +1422,7 @@ async function renderMainPage(num, fit, { land, keep } = {}) {
   canvas.style.width = (viewportBase.width * state.scale) + 'px';
   canvas.style.height = (viewportBase.height * state.scale) + 'px';
   if (!keep) $('#pageCanvas').replaceWith(canvas);
+  dropTextLayer();
   if (land) { const st = $('#stage'); st.scrollTop = land === 'top' ? 0 : st.scrollHeight; }
 
   if (state.renderTask) { try { state.renderTask.cancel(); } catch(e){} }
@@ -1350,6 +1433,324 @@ async function renderMainPage(num, fit, { land, keep } = {}) {
 
   $('#zoomLabel').textContent = Math.round(state.scale * 75) + '%';   // 100% = the page's real size on screen
   highlightCurrentThumb();
+  buildTextLayer(doc, num, page);
+}
+
+/* Selectable text: pdf.js lays the page's words over the picture as invisible text, so they can be dragged over and
+   copied (Ctrl+C or the right-click menu). Made after the page is drawn, so it never slows the page appearing; only
+   in 查看 (文字识别 picks pages, pictures have no text). A scanned page has no words: the toolbar says so. */
+let textLayerTask = null, textLayerFor = null;
+function dropTextLayer() {
+  if (textLayerTask) { textLayerTask.cancel(); textLayerTask = null; }
+  textLayerFor = null;
+  const old = $('#textLayer');
+  if (old) old.remove();
+  $('#noTextNote').hidden = true;
+  $('#boxOcrBtn').hidden = true;
+  endBoxMode();
+}
+
+/* 框选识别: a box dragged over the page (a scan, a picture, or any page from the right-click menu) is read by the text
+   recognition add-on, and the words appear in a window where they can be corrected and copied. Only the box is read,
+   at about 300 dpi, so it takes a few seconds even on an old PC. The recognizer stays loaded for a while for the next box. */
+function startBoxMode() {
+  if (!state.pdfDoc || !window.electronAPI) return;
+  if (!$('#ocrToggle').dataset.on && !boxEngine().ai) {
+    askChoice(t('需要先安装文字识别'), t('框选识别用「文字识别」组件来认字，需要下载约 17 MB，只要装一次。'), [
+      { label: t('安装'), value: 'install', primary: true }, { label: t('取消'), value: 'no', cancel: true },
+    ]).then((a) => { if (a === 'install') $('#ocrToggle').click(); });
+    return;
+  }
+  endBoxMode();
+  getSelection().removeAllRanges();
+  const layer = document.createElement('div');
+  layer.className = 'box-layer';
+  layer.id = 'boxLayer';
+  $('#pageWrap').appendChild(layer);
+  let start = null, sel = null;
+  const at = (e) => { const r = layer.getBoundingClientRect(); return [Math.min(Math.max(e.clientX - r.left, 0), r.width), Math.min(Math.max(e.clientY - r.top, 0), r.height)]; };
+  layer.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();                            // not the hand tool
+    layer.setPointerCapture(e.pointerId);
+    start = at(e);
+    sel = document.createElement('div');
+    sel.className = 'box-sel';
+    layer.appendChild(sel);
+  });
+  layer.addEventListener('pointermove', (e) => {
+    if (!start) return;
+    const [x, y] = at(e);
+    Object.assign(sel.style, { left: Math.min(x, start[0]) + 'px', top: Math.min(y, start[1]) + 'px', width: Math.abs(x - start[0]) + 'px', height: Math.abs(y - start[1]) + 'px' });
+  });
+  layer.addEventListener('pointerup', (e) => {
+    if (!start) return;
+    const [x, y] = at(e), r = layer.getBoundingClientRect();
+    const box = [Math.min(x, start[0]) / r.width, Math.min(y, start[1]) / r.height, Math.max(x, start[0]) / r.width, Math.max(y, start[1]) / r.height];
+    start = null;
+    if ((box[2] - box[0]) * r.width < 6 || (box[3] - box[1]) * r.height < 6) { sel.remove(); return; }   // a click: draw again
+    endBoxMode();
+    readBox(state.pdfDoc, state.currentPage, box);
+  });
+  $('#boxOcrBtn').classList.add('primary');
+}
+function endBoxMode() {
+  const layer = $('#boxLayer');
+  if (layer) layer.remove();
+  $('#boxOcrBtn').classList.remove('primary');
+}
+$('#boxOcrBtn').addEventListener('click', () => ($('#boxLayer') ? endBoxMode() : startBoxMode()));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#boxLayer')) { e.preventDefault(); endBoxMode(); } });
+
+let boxWorker = null, boxWorkerLangs = '', boxWorkerTimer = null, boxBusy = false;
+async function boxRecognizer(langs) {
+  clearTimeout(boxWorkerTimer);
+  if (boxWorker && boxWorkerLangs === langs) return boxWorker;
+  if (boxWorker) boxWorker.then((w) => w.terminate(), () => {});
+  if (!window.Tesseract) await loadScript('ocr/tesseract.min.js');
+  const base = new URL('ocr/', location.href).href;
+  boxWorkerLangs = langs;
+  boxWorker = Tesseract.createWorker(langs.split(',').join('+'), Tesseract.OEM.LSTM_ONLY,
+    { workerPath: base + 'worker.min.js', corePath: base, langPath: base, cacheMethod: 'none', workerBlobURL: false });
+  boxWorker.catch(() => { boxWorker = null; });
+  return boxWorker;
+}
+function boxRecognizerIdle() {                     // let go of its memory after two minutes without a box
+  clearTimeout(boxWorkerTimer);
+  boxWorkerTimer = setTimeout(() => { const w = boxWorker; boxWorker = null; if (w) w.then((x) => x.terminate(), () => {}); }, 120000);
+}
+// box: [left, top, right, bottom] as fractions of the page as shown
+async function readBox(doc, num, box) {
+  if (boxBusy) return;
+  boxBusy = true;
+  lastBox = { doc, num, box };
+  const engine = boxEngine();
+  fillEngines(engine);
+  $('#boxText').value = '';
+  $('#boxText').readOnly = true;
+  $('#boxCopy').disabled = true;
+  $('#boxCopy').textContent = t('复制');
+  $('#boxNote').textContent = engine.ai ? t('正在交给 AI 识别…') : boxWorker ? t('正在识别…') : t('正在加载文字识别，第一次需要几秒钟…');
+  $('#boxDlg').hidden = false;
+  try {
+    const text = engine.ai ? await readBoxAi(doc, num, box, engine.model) : await readBoxLocal(doc, num, box);
+    if ($('#boxDlg').hidden) return;                // closed meanwhile
+    $('#boxText').value = text;
+    $('#boxText').readOnly = false;
+    $('#boxCopy').disabled = !text;
+    $('#boxNote').textContent = !text ? t('框里没有认出文字。可以把框拉大一些再试；手写的字一般认不出来。')
+      : engine.ai ? t('由 AI 识别（{model}），也可能有错字，可以先在这里改，再复制。', { model: engine.model }) : t('识别可能有错字，可以先在这里改，再复制。');
+    if (text) { $('#boxText').focus(); $('#boxText').select(); }
+  } catch (err) {
+    $('#boxNote').textContent = t('识别没有完成') + '：' + errorText(err);
+  } finally {
+    boxBusy = false;
+    if (!engine.ai) boxRecognizerIdle();
+  }
+}
+// 本机识别 (the text recognition add-on). → the text
+async function readBoxLocal(doc, num, box) {
+  if (!$('#ocrToggle').dataset.on) throw new Error(t('本机识别要先安装「文字识别」（左下角的「安装」），或者在上面选 AI 识别。'));
+  const langs = 'chi_sim,eng,tha';                  // always all three: a small box reads them about as fast as one
+  const worker = await boxRecognizer(langs);
+  $('#boxNote').textContent = t('正在识别…');
+  const page = await doc.getPage(num);
+  const [x0, y0, x1, y1] = page.view;
+  const scale = Math.min(300 / 72, Math.sqrt(12e6 / ((x1 - x0) * (y1 - y0))));
+  const viewport = page.getViewport({ scale: doc.isImage ? Math.min(scale, doc.maxScale * 2) : scale, rotation: viewRotation(page) });
+  const full = document.createElement('canvas');
+  full.width = Math.ceil(viewport.width);
+  full.height = Math.ceil(viewport.height);
+  const fctx = full.getContext('2d');
+  fctx.fillStyle = '#fff';
+  fctx.fillRect(0, 0, full.width, full.height);
+  await page.render({ canvasContext: fctx, viewport }).promise;
+  // Tesseract finds lines badly in a strip cut to one line, so it reads the box with some of the page around it
+  // (the lines above and below), and only the words whose middle lies in the box are kept.
+  const W = full.width, H = full.height;
+  const bx0 = box[0] * W, by0 = box[1] * H, bx1 = box[2] * W, by1 = box[3] * H;
+  const mx = W, my = Math.max(2 * (by1 - by0), 0.12 * H);      // the full width: whole lines, as on the page
+  const sx = Math.max(0, Math.floor(bx0 - mx)), sy = Math.max(0, Math.floor(by0 - my));
+  const ex = Math.min(W, Math.ceil(bx1 + mx)), ey = Math.min(H, Math.ceil(by1 + my));
+  const crop = document.createElement('canvas');
+  crop.width = Math.max(1, ex - sx);
+  crop.height = Math.max(1, ey - sy);
+  crop.getContext('2d').drawImage(full, sx, sy, crop.width, crop.height, 0, 0, crop.width, crop.height);
+  full.width = full.height = 0;
+  const image = await new Promise((res) => crop.toBlob(res, 'image/png'));
+  crop.width = crop.height = 0;
+  await worker.setParameters({ user_defined_dpi: String(Math.round(scale * 72)), preserve_interword_spaces: '1' });   // as 文字识别 reads pages
+  const { data } = await worker.recognize(image, {}, { text: false, blocks: true });
+  const inBox = (b) => { const cx = sx + (b.x0 + b.x1) / 2, cy = sy + (b.y0 + b.y1) / 2; return cx >= bx0 && cx <= bx1 && cy >= by0 && cy <= by1; };
+  const lines = (data.blocks || []).flatMap((b) => b.paragraphs.flatMap((pa) => pa.lines))
+    .map((l) => {
+      const words = l.words.filter((w) => inBox(w.bbox));
+      // a whole line as Tesseract spaced it (Thai and Chinese words have no spaces between them); part of one word by word
+      const line = words.length === l.words.length ? l.text : words.map((w) => w.text).join(' ');
+      // Specks of the paper come out as a lone | : . far from the words: dropped, and wide gaps closed up
+      return line.split(/\s{2,}/).map((part) => part.trim()).filter((part) => part && !/^[|:;.,'"`~_=+*<>\/\\-]{1,2}$/.test(part)).join(' ');
+    }).filter((l) => l.trim());
+  // Tesseract may put a space between Chinese characters; Chinese text has none.
+  const text = fixThai(lines.join('\n')).replace(/([\u3000-\u9fff\uff00-\uffef])[ \t]+(?=[\u3000-\u9fff\uff00-\uffef])/g, '$1').trim();
+  return text;
+}
+
+/* AI 识别: the box itself (and a thin margin) sent to the AI service set up in AI 识别设置, at most 2000 pixels across;
+   main.js holds the key and makes the call. → the text; throws with the service's answer otherwise */
+let aiState = { provider: 'anthropic', model: 'claude-opus-5-5', baseUrl: '', hasKey: false }, lastBox = null;
+const CLAUDE_MODELS = [['claude-opus-5-5', 'Claude Opus 5.5（最准）'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5（最便宜）']];
+async function readBoxAi(doc, num, box, model) {
+  const page = await doc.getPage(num);
+  const [x0, y0, x1, y1] = page.view;
+  const scale = Math.min(300 / 72, Math.sqrt(12e6 / ((x1 - x0) * (y1 - y0))));
+  const viewport = page.getViewport({ scale: doc.isImage ? Math.min(scale, doc.maxScale * 2) : scale, rotation: viewRotation(page) });
+  const full = document.createElement('canvas');
+  full.width = Math.ceil(viewport.width);
+  full.height = Math.ceil(viewport.height);
+  const fctx = full.getContext('2d');
+  fctx.fillStyle = '#fff';
+  fctx.fillRect(0, 0, full.width, full.height);
+  await page.render({ canvasContext: fctx, viewport }).promise;
+  const W = full.width, H = full.height, m = 0.01;
+  const sx = Math.max(0, Math.floor((box[0] - m) * W)), sy = Math.max(0, Math.floor((box[1] - m) * H));
+  const sw = Math.min(W, Math.ceil((box[2] + m) * W)) - sx, sh = Math.min(H, Math.ceil((box[3] + m) * H)) - sy;
+  const k = Math.min(1, 2000 / Math.max(sw, sh));
+  const crop = document.createElement('canvas');
+  crop.width = Math.max(1, Math.round(sw * k));
+  crop.height = Math.max(1, Math.round(sh * k));
+  const cctx = crop.getContext('2d');
+  cctx.imageSmoothingQuality = 'high';
+  cctx.drawImage(full, sx, sy, sw, sh, 0, 0, crop.width, crop.height);
+  full.width = full.height = 0;
+  const png = new Uint8Array(await (await new Promise((res) => crop.toBlob(res, 'image/png'))).arrayBuffer());
+  crop.width = crop.height = 0;
+  const r = await window.electronAPI.aiRead(png, model);
+  if (r.error) throw new Error(r.error);
+  return fixThai(r.text);
+}
+// The way the next box is read: 'local', or AI with a model (remembered once picked; AI only while it is set up)
+function boxEngine() {
+  const kept = localGet('boxEngine') || 'local';
+  return kept.startsWith('ai:') && aiState.hasKey ? { ai: true, model: kept.slice(3) } : { ai: false };
+}
+function aiModels() {
+  if (aiState.provider !== 'anthropic') return aiState.model ? [[aiState.model, aiState.model]] : [];
+  const list = CLAUDE_MODELS.map(([id, label]) => [id, t(label)]);
+  if (aiState.model && !list.some(([id]) => id === aiState.model)) list.push([aiState.model, aiState.model]);
+  return list;
+}
+function fillEngines(engine) {
+  const sel = $('#boxEngine');
+  const ai = aiState.hasKey ? aiModels().map(([id, label]) => `<option value="ai:${escapeHtml(id)}">${escapeHtml(t('AI：{model}', { model: label }))}</option>`).join('')
+    : `<option value="setup">${t('AI 识别（先设置）…')}</option>`;
+  sel.innerHTML = `<option value="local">${t('本机识别（离线）')}</option>${ai}`;
+  sel.value = engine.ai ? 'ai:' + engine.model : 'local';
+}
+$('#boxEngine').addEventListener('change', (e) => {
+  const v = e.target.value;
+  if (v === 'setup') { e.target.value = 'local'; openAiSettings(); return; }
+  localSet('boxEngine', v);
+  if (lastBox && !boxBusy) readBox(lastBox.doc, lastBox.num, lastBox.box);   // the same box again, read the new way
+});
+
+/* AI 识别设置: the service, its address (other services), the key (kept encrypted by main.js, never shown again) and the
+   model the AI choice starts with. 测试 saves and asks the service for a one-word answer. */
+function aiSettingsTexts() {
+  const other = $('#aiProvider').value === 'openai';
+  $('#aiUrlGroup').hidden = !other;
+  $('#aiModels').innerHTML = other ? '' : CLAUDE_MODELS.map(([id, label]) => `<option value="${id}">${escapeHtml(t(label))}</option>`).join('');
+  $('#aiKey').placeholder = aiState.hasKey ? t('已保存（不显示）；要换就填新的') : t('填入服务商给的 API 密钥');
+}
+async function openAiSettings() {
+  if (!window.electronAPI) return;
+  aiState = await window.electronAPI.aiGet();
+  $('#aiProvider').value = aiState.provider;
+  $('#aiUrl').value = aiState.baseUrl;
+  $('#aiModel').value = aiState.model;
+  $('#aiKey').value = '';
+  $('#aiMsg').textContent = '';
+  aiSettingsTexts();
+  $('#aiDlg').hidden = false;
+  $('#aiKey').focus();
+}
+async function saveAiSettings(extra = {}) {
+  const other = $('#aiProvider').value === 'openai';
+  const model = $('#aiModel').value.trim() || (other ? '' : 'claude-opus-5-5');
+  if (other && !/^https?:\/\/\S+$/i.test($('#aiUrl').value.trim())) { $('#aiMsg').textContent = t('请填写接口地址，例如 https://api.example.com/v1'); return false; }
+  if (!model) { $('#aiMsg').textContent = t('请填写模型名称'); return false; }
+  await window.electronAPI.aiSet({ provider: $('#aiProvider').value, model, baseUrl: $('#aiUrl').value.trim(), apiKey: $('#aiKey').value, ...extra });
+  aiState = await window.electronAPI.aiGet();
+  $('#aiKey').value = '';
+  aiSettingsTexts();
+  showAiState();
+  return true;
+}
+function showAiState() { $('#aiState').textContent = aiState.hasKey ? t('已设置') : t('未设置'); }
+$('#aiSetBtn').addEventListener('click', openAiSettings);
+$('#aiProvider').addEventListener('change', () => {
+  $('#aiModel').value = $('#aiProvider').value === 'openai' ? '' : 'claude-opus-5-5';
+  aiSettingsTexts();
+});
+$('#aiForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (await saveAiSettings()) {
+    if (aiState.hasKey) localSet('boxEngine', 'ai:' + aiState.model);   // set up to be used: the next box is read by it
+    $('#aiDlg').hidden = true;
+  }
+});
+$('#aiTest').addEventListener('click', async () => {
+  if (!(await saveAiSettings())) return;
+  if (!aiState.hasKey) { $('#aiMsg').textContent = t('先填入 API 密钥'); return; }
+  $('#aiMsg').textContent = t('正在测试…');
+  const r = await window.electronAPI.aiTest();
+  $('#aiMsg').textContent = r.error ? r.error : t('连接正常：{model} 回答了“{text}”', { model: aiState.model, text: r.text.slice(0, 40) });
+});
+$('#aiClearKey').addEventListener('click', async () => {
+  await saveAiSettings({ clearKey: true });
+  $('#aiMsg').textContent = t('密钥已清除');
+});
+$('#aiCancel').addEventListener('click', () => { $('#aiDlg').hidden = true; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#aiDlg').hidden) { e.preventDefault(); $('#aiDlg').hidden = true; } });
+$('#boxCopy').addEventListener('click', async () => {
+  await copyText($('#boxText').value);
+  $('#boxDlg').hidden = true;
+});
+$('#boxClose').addEventListener('click', () => { $('#boxDlg').hidden = true; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#boxDlg').hidden) { e.preventDefault(); $('#boxDlg').hidden = true; } });
+async function buildTextLayer(doc, num, page) {
+  dropTextLayer();
+  if (state.mode !== 'view') return;
+  if (doc.isImage) { $('#boxOcrBtn').hidden = !window.electronAPI; return; }
+  const mine = textLayerFor = {};
+  let content;
+  try { content = await page.getTextContent(); } catch { return; }
+  if (textLayerFor !== mine || doc !== state.pdfDoc || num !== state.currentPage) return;
+  if (!content.items.some((it) => it.str && it.str.trim())) { $('#noTextNote').hidden = false; $('#boxOcrBtn').hidden = !window.electronAPI; return; }
+  const div = document.createElement('div');
+  div.className = 'text-layer';
+  div.id = 'textLayer';
+  const viewport = page.getViewport({ scale: state.scale, rotation: viewRotation(page) });
+  div.style.setProperty('--scale-factor', viewport.scale);
+  $('#pageWrap').appendChild(div);
+  textLayerTask = pdfjsLib.renderTextLayer({ textContentSource: content, container: div, viewport });
+  try { await textLayerTask.promise; } catch { return; }
+  textLayerTask = null;
+  const end = document.createElement('div');
+  end.className = 'endOfContent';
+  div.appendChild(end);
+  div.addEventListener('mousedown', () => end.classList.add('active'));
+}
+document.addEventListener('mouseup', () => { const end = document.querySelector('#textLayer .endOfContent'); if (end) end.classList.remove('active'); });
+// The selected words of the page, or ''.
+function selectedPageText() {
+  const sel = getSelection();
+  const layer = $('#textLayer');
+  if (!layer || !sel.rangeCount || sel.isCollapsed || !layer.contains(sel.anchorNode)) return '';
+  return sel.toString().replace(/[ \t]+\n/g, '\n').trim();
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); } catch { document.execCommand('copy'); }
 }
 
 $('#prevPage').addEventListener('click', () => renderMainPage(state.currentPage - 1));
@@ -1359,6 +1760,45 @@ $('#zoomIn').addEventListener('click', () => zoomBy(1.2));
 $('#zoomOut').addEventListener('click', () => zoomBy(1 / 1.2));
 $('#zoomFit').addEventListener('click', () => { state.fitMode = 'width'; renderMainPage(state.currentPage, true); });
 $('#zoomPage').addEventListener('click', () => { state.fitMode = 'page'; renderMainPage(state.currentPage, true); });
+// 向左 / 向右旋转: every page of the document turns on screen (and when printed from here); the file stays as it is.
+function rotateView(delta) {
+  if (!state.pdfDoc) return;
+  state.rotation = (state.rotation + delta + 360) % 360;
+  buildThumbRail();
+  renderMainPage(state.currentPage, true);
+  // The turn is written into the file a moment after the last click, without asking (a PDF on this computer that has
+  // no password: rewriting a protected one would drop its protection, and a picture would lose quality; those turn on
+  // screen only).
+  const d = activeDoc();
+  if (!d) return;
+  clearTimeout(d.rotTimer);
+  d.rotTimer = setTimeout(() => { d.rotTimer = null; saveRotation(d); }, 700);
+}
+async function saveRotation(d) {
+  if (d.savingRot) { d.rotAgain = true; return; }
+  const turned = d.id === activeDocId ? state.rotation : d.rotation;
+  const api = window.electronAPI;
+  if (!turned || !api || !d.filePath || d.doc.isImage || !/\.pdf$/i.test(d.filePath)) return;
+  if ((await d.doc.getMetadata()).info.EncryptFilterName) return;
+  d.savingRot = true;
+  $('#rotNote').hidden = true;
+  try {
+    await ensureLibs();
+    const pdf = await PDFDocument.load(await d.doc.getData());
+    for (const pg of pdf.getPages()) pg.setRotation(degrees((pg.getRotation().angle + turned) % 360));
+    const bytes = await pdf.save();
+    const r = await api.replaceFile(d.filePath, bytes);
+    if (r.error) throw new Error(r.error);
+    await reloadDocFile(d.filePath, bytes, turned);   // the tab shows the file as it now is, turned
+  } catch (err) {
+    if (docs.includes(d) && d.id === activeDocId) { $('#rotNote').textContent = t('旋转没有保存进文件：') + errorText(err); $('#rotNote').hidden = false; }
+  } finally {
+    d.savingRot = false;
+    if (d.rotAgain) { d.rotAgain = false; saveRotation(d); }
+  }
+}
+$('#rotL').addEventListener('click', () => rotateView(-90));
+$('#rotR').addEventListener('click', () => rotateView(90));
 
 /* Zoom: ＋ / － and Ctrl + wheel. The page is resized on screen at once and drawn sharp a moment after
    the last step. The point under the cursor (the middle, for the buttons) stays where it is. */
@@ -1381,6 +1821,7 @@ function zoomBy(factor, x, y) {
   st.scrollLeft += after.left - before.left + (x - before.left) * (k - 1);
   st.scrollTop += after.top - before.top + (y - before.top) * (k - 1);
   $('#zoomLabel').textContent = Math.round(scale * 75) + '%';
+  dropTextLayer();
   clearTimeout(zoomTimer);
   zoomTimer = setTimeout(() => renderMainPage(state.currentPage, false, { keep: true }), 150);
 }
@@ -1434,6 +1875,7 @@ const canPan = () => !!state.pdfDoc &&
   (stageEl.scrollWidth > stageEl.clientWidth + 1 || stageEl.scrollHeight > stageEl.clientHeight + 1);
 stageEl.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || e.pointerType === 'touch' || !canPan()) return;
+  if (e.target.closest('.text-layer span')) return;                // on a word: selecting text, not moving the page
   const r = stageEl.getBoundingClientRect();                     // a press on a scroll bar works it as usual
   if (e.clientX - r.left >= stageEl.clientLeft + stageEl.clientWidth || e.clientY - r.top >= stageEl.clientTop + stageEl.clientHeight) return;
   e.preventDefault();
@@ -1492,11 +1934,12 @@ function buildThumbRail() {
 }
 async function renderThumb(num, canvas) {
   const page = await state.pdfDoc.getPage(num);
-  const vp0 = page.getViewport({ scale: 1 });
+  const rotation = viewRotation(page);
+  const vp0 = page.getViewport({ scale: 1, rotation });
   const targetW = 108;
   const scale = targetW / vp0.width;
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  const viewport = page.getViewport({ scale: scale * dpr });
+  const viewport = page.getViewport({ scale: scale * dpr, rotation });
   canvas.width = viewport.width;
   canvas.height = viewport.height;
   const ctx = canvas.getContext('2d');
@@ -1551,7 +1994,7 @@ function renderSelectActionSlot() {
   slot.innerHTML = '';
   if (state.mode === 'ocr') {
     // Each extra language makes reading slower, so only the chosen ones are used (and remembered).
-    const langs = (localGet('ocrLangs') || 'chi_sim,eng').split(',');
+    const langs = (localGet('ocrLangs') || 'chi_sim,eng,tha').split(',');   // Thai is not read unless picked: all three to begin with
     slot.innerHTML = [['chi_sim', t('中文')], ['eng', t('英文')], ['tha', t('泰文')]].map(([v, label]) =>
       `<label class="ocr-lang"><input type="checkbox" name="ocrLang" value="${v}"${langs.includes(v) ? ' checked' : ''}>${label}</label>`).join('') +
       `<select id="ocrOutSel"><option value="pdf">${t('生成可搜索 PDF')}</option><option value="txt">${t('导出文字（TXT）')}</option></select>` +
@@ -2355,7 +2798,7 @@ document.addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('input, select, textarea')) return;
   const mod = e.ctrlKey || e.metaKey;
   if (!$('#orgPreview').hidden) {
-    if (e.key === 'Escape') orgClosePreview();
+    if (e.key === 'Escape') { if (pvBox) pvSetBox(null); else orgClosePreview(); }   // Esc drops a box first
     else if (e.key === 'ArrowRight' || e.key === 'PageDown') orgPreviewStep(1);
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp') orgPreviewStep(-1);
     else if (e.key === 'Delete') $('#pvDel').click();
@@ -2383,6 +2826,7 @@ function orgPreviewStep(d) {
 }
 async function orgDrawPreview() {
   const i = org.pages.findIndex(p => p.uid === org.previewUid);
+  pvSetBox(null);
   if (i < 0) { orgClosePreview(); return; }
   const p = org.pages[i];
   const s = org.sources.get(p.src);
@@ -2418,6 +2862,90 @@ $('#pvDel').addEventListener('click', () => {
   orgDrawPreview();
 });
 $('#pvStage').addEventListener('click', (e) => { if (e.target.id === 'pvStage') orgClosePreview(); });
+
+/* 拆分到新页面: a box dragged over the page in the preview; its content becomes a page of its own right after this one,
+   and this page keeps the rest. Pages are cut with their crop box (nothing is redrawn, so scans and text stay as
+   sharp); content of the page left inside the kept part is covered with white. The two pages come from a copy of the
+   page made here (a document of its own on the board, saved nowhere until 合并并下载 or a split). */
+let pvBox = null;                                   // [left, top, right, bottom] as fractions of the page as shown
+function pvSetBox(box) {
+  pvBox = box;
+  const el = $('#pvBox'), c = $('#pvCanvas');
+  $('#pvSplit').disabled = !box;
+  el.hidden = !box;
+  if (!box) return;
+  const w = c.offsetWidth, h = c.offsetHeight;
+  Object.assign(el.style, { left: c.offsetLeft + box[0] * w + 'px', top: c.offsetTop + box[1] * h + 'px', width: (box[2] - box[0]) * w + 'px', height: (box[3] - box[1]) * h + 'px' });
+}
+{
+  const c = $('#pvCanvas');
+  let start = null;
+  const at = (e) => { const r = c.getBoundingClientRect(); return [Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1), Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1)]; };
+  const boxOf = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+  c.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    c.setPointerCapture(e.pointerId);
+    start = at(e);
+    pvSetBox(null);
+  });
+  c.addEventListener('pointermove', (e) => { if (start) { pvSetBox(boxOf(start, at(e))); $('#pvSplit').disabled = true; } });
+  c.addEventListener('pointerup', (e) => {
+    if (!start) return;
+    const box = boxOf(start, at(e));
+    start = null;
+    pvSetBox((box[2] - box[0]) * c.offsetWidth > 8 && (box[3] - box[1]) * c.offsetHeight > 8 ? box : null);
+  });
+}
+$('#pvSplit').addEventListener('click', () => { if (pvBox && org.previewUid) orgSplitBox(org.previewUid, pvBox); });
+async function orgSplitBox(uid, box) {
+  const i = org.pages.findIndex((p) => p.uid === uid);
+  if (i < 0) return;
+  const p = org.pages[i], s = org.sources.get(p.src);
+  // What stays: the parts of the page beside the box (left, right, above, below) that are more than a sliver.
+  const [x0, y0, x1, y1] = box, SLIVER = 0.05;
+  const parts = [[0, 0, x0, 1, x0], [x1, 0, 1, 1, 1 - x1], [0, 0, 1, y0, y0], [0, y1, 1, 1, 1 - y1]].filter((r) => r[4] > SLIVER);
+  if (!parts.length) { showMessage(t('框住的是整页'), t('框住的已经是几乎整页，不用拆分。可以把框画小一些，只框住要分出去的内容。')); return; }
+  const keep = [Math.min(...parts.map((r) => r[0])), Math.min(...parts.map((r) => r[1])), Math.max(...parts.map((r) => r[2])), Math.max(...parts.map((r) => r[3]))];
+  const cover = [Math.max(keep[0], x0), Math.max(keep[1], y0), Math.min(keep[2], x1), Math.min(keep[3], y1)];
+  const covered = cover[2] > cover[0] && cover[3] > cover[1];
+  orgStatus(t('正在拆分这一页…'));
+  try {
+    await ensureLibs();
+    const page = await s.pdfjs.getPage(p.idx + 1);
+    const vp = page.getViewport({ scale: 1, rotation: (page.rotate + p.rot) % 360 });   // as the preview shows it
+    const toUser = ([a, b, c, d]) => {
+      const [ux0, uy0] = vp.convertToPdfPoint(a * vp.width, b * vp.height), [ux1, uy1] = vp.convertToPdfPoint(c * vp.width, d * vp.height);
+      return [Math.min(ux0, ux1), Math.min(uy0, uy1), Math.max(ux0, ux1), Math.max(uy0, uy1)];
+    };
+    const src = await PDFDocument.load(await plainBytes(s.pdfjs, s.password));
+    const out = await PDFDocument.create();
+    const [rest, part] = await out.copyPages(src, [p.idx, p.idx]);
+    const crop = (pg, [a, b, c, d]) => pg.setCropBox(a, b, c - a, d - b);
+    crop(rest, toUser(keep));
+    if (covered) {
+      const [a, b, c, d] = toUser(cover);
+      rest.drawRectangle({ x: a, y: b, width: c - a, height: d - b, color: PDFLib.rgb(1, 1, 1) });
+    }
+    crop(part, toUser(box));
+    out.addPage(rest);
+    out.addPage(part);
+    const d = await orgLoadSource(await out.save(), s.name, '', null);
+    d.color = s.color;
+    d.besidePath = s.path || s.besidePath || null;   // a split of these pages is saved beside the original
+    orgPushHistory();
+    const made = [0, 1].map((idx) => ({ uid: 'p' + (++org.uidCounter), src: d.id, idx, rot: p.rot }));
+    org.pages.splice(i, 1, ...made);
+    org.selected.delete(uid);
+    renderOrg();
+    org.previewUid = made[0].uid;
+    orgDrawPreview();
+    orgStatus(t('已把框住的内容拆分到新的一页（第 {n} 页）', { n: i + 2 }));
+  } catch (err) {
+    orgStatus('');
+    showMessage(t('拆分没有完成'), errorText(err));
+  }
+}
 
 /* ---- export ---- */
 // A new PDF of these board pages, in this order and with their turns.
@@ -2486,8 +3014,9 @@ async function orgSplit(uids) {
   let bytes, saved;
   try {
     bytes = await orgBuildPdf(list);
-    if (api && first.path) {
-      saved = await api.saveBeside(first.path, bytes);
+    const where = first.path || first.besidePath;
+    if (api && where) {
+      saved = await api.saveBeside(where, bytes);
       if (saved.error) throw new Error(saved.error);
     } else {                                          // not a file on this computer: it is downloaded instead
       saved = { name: orgNextName(first), path: null };
@@ -2770,7 +3299,7 @@ function currentPrintSource() {
   }
   if (!state.pdfDoc) return null;
   const pages = [];
-  for (let i = 1; i <= state.numPages; i++) pages.push({ doc: state.pdfDoc, num: i, rot: 0 });
+  for (let i = 1; i <= state.numPages; i++) pages.push({ doc: state.pdfDoc, num: i, rot: state.rotation });
   return { name: state.fileName, merge: false, pages, current: state.currentPage };
 }
 function updatePrintBtn() {
@@ -2991,7 +3520,11 @@ function viewerMenu(num, onThumb) {
       { label: t('把第 {n} 页导出为图片', { n: num }), run: () => exportPagesAsImages([num], { fmt: 'png', scale: 2 }) },
     ]);
   }
+  const text = onThumb ? '' : selectedPageText();
   return tidy([
+    text && { label: t('复制'), key: 'Ctrl+C', run: () => copyText(text) },
+    !onThumb && state.mode === 'view' && window.electronAPI && { label: t('框选识别文字'), run: () => startBoxMode() },
+    !onThumb && '-',
     onThumb && num !== state.currentPage && { label: t('转到此页'), run: () => renderMainPage(num) },
     { label: t('打印第 {n} 页', { n: num }), run: () => openPrintDialog({ pages: [num] }) },
     { label: t('打印…'), key: 'Ctrl+P', run: () => openPrintDialog() },
@@ -3001,6 +3534,8 @@ function viewerMenu(num, onThumb) {
     '-',
     !onThumb && { label: t('适合页面'), run: () => $('#zoomPage').click() },
     !onThumb && { label: t('适合宽度'), run: () => $('#zoomFit').click() },
+    !onThumb && { label: t('向左旋转'), run: () => rotateView(-90) },
+    !onThumb && { label: t('向右旋转'), run: () => rotateView(90) },
     '-',
     { label: t('加入合并拆分'), run: () => { setMode('merge'); $('#orgAddCurrent').click(); } },
   ]);
@@ -3188,6 +3723,7 @@ function applyLanguage() {
   renderOrg();
   cvTexts();
   if (settingsSeen) $('#appVersion').textContent = t('版本 {v}', { v: settingsSeen.version });
+  if ($('#aiState').textContent) showAiState();
   if ($('#ocrToggle').textContent) {
     const on = !!$('#ocrToggle').dataset.on;
     $('#ocrState').textContent = on ? t('已安装') : t('未安装');
@@ -3215,6 +3751,8 @@ if (window.electronAPI) {
     $('#appVersion').textContent = t('版本 {v}', { v: s.version });
     if (s.update) showUpdate(s.update);
     $('#ocrRow').hidden = false;
+    $('#aiRow').hidden = false;
+    window.electronAPI.aiGet().then((a) => { aiState = a; showAiState(); });
     setOcrInstalled(s.ocr);
     // Offered once: after updating to the version that brings it, or on a new install.
     if (!s.ocr && !localGet('ocrOffered')) ocrCard({
