@@ -292,6 +292,21 @@ const TEXTS = {
   '正在拆分这一页…': ['Splitting this page…', 'กำลังแยกหน้านี้…'],
   '已把框住的内容拆分到新的一页（第 {n} 页）': ['What was in the box is now a page of its own (page {n})', 'ส่วนในกรอบแยกเป็นหน้าใหม่แล้ว (หน้า {n})'],
 
+  // ---- turning and deleting one page in 查看
+  '向左旋转这一页': ['Rotate this page left', 'หมุนหน้านี้ไปทางซ้าย'],
+  '向右旋转这一页': ['Rotate this page right', 'หมุนหน้านี้ไปทางขวา'],
+  '向左旋转第 {n} 页': ['Rotate page {n} left', 'หมุนหน้า {n} ไปทางซ้าย'],
+  '向右旋转第 {n} 页': ['Rotate page {n} right', 'หมุนหน้า {n} ไปทางขวา'],
+  '删除第 {n} 页': ['Delete page {n}', 'ลบหน้า {n}'],
+  '删除第 {n} 页？': ['Delete page {n}?', 'ลบหน้า {n} หรือไม่'],
+  '「{name}」里的这一页会从文件中删除，其他页面不变。删除后不能撤销。': ['This page will be deleted from the file “{name}”; the other pages stay as they are. This cannot be undone.', 'หน้านี้จะถูกลบออกจากไฟล์ “{name}” หน้าอื่นไม่เปลี่ยน ลบแล้วย้อนกลับไม่ได้'],
+  '删除': ['Delete', 'ลบ'],
+  '不能删除': ["Can't delete", 'ลบไม่ได้'],
+  '这是文档里唯一的一页。': ['It is the only page of the document.', 'เป็นหน้าเดียวของเอกสาร'],
+  '有密码的 PDF 不能在这里删页（会去掉它的密码）。可以在「合并拆分」里删除后另存。': ["Pages of a password-protected PDF can't be deleted here (it would lose its password). Delete it in Merge & split and save a new file.", 'ลบหน้าของ PDF ที่มีรหัสผ่านที่นี่ไม่ได้ (รหัสผ่านจะหายไป) ให้ลบใน รวมและแยก แล้วบันทึกเป็นไฟล์ใหม่'],
+  '这个文档不是这台电脑上的文件，不能删页。': ["This document isn't a file on this computer, so its pages can't be deleted.", 'เอกสารนี้ไม่ใช่ไฟล์บนคอมพิวเตอร์เครื่องนี้ จึงลบหน้าไม่ได้'],
+  '没有删除': ['Not deleted', 'ไม่ได้ลบ'],
+
   // ---- AI 识别
   'AI 识别': ['AI recognition', 'อ่านด้วย AI'],
   '设置': ['Settings', 'ตั้งค่า'],

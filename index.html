@@ -655,8 +655,8 @@
         </div>
         <span class="tb-sep"></span>
         <div class="zoomgroup">
-          <button class="btn icon small rot-btn" id="rotL" title="向左旋转" aria-label="向左旋转"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6.5A5 5 0 1 1 4 11.25"/><path d="M3.25 2.75v3.75H7"/></svg></button>
-          <button class="btn icon small rot-btn" id="rotR" title="向右旋转" aria-label="向右旋转"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 6.5A5 5 0 1 0 12 11.25"/><path d="M12.75 2.75v3.75H9"/></svg></button>
+          <button class="btn icon small rot-btn" id="rotL" title="向左旋转这一页" aria-label="向左旋转这一页"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6.5A5 5 0 1 1 4 11.25"/><path d="M3.25 2.75v3.75H7"/></svg></button>
+          <button class="btn icon small rot-btn" id="rotR" title="向右旋转这一页" aria-label="向右旋转这一页"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 6.5A5 5 0 1 0 12 11.25"/><path d="M12.75 2.75v3.75H9"/></svg></button>
         </div>
         <span class="nudge" id="zoomLabel"></span>
         <span class="nudge no-text" id="noTextNote" hidden title="扫描件里的字是图片，用「框选识别文字」框住要的字，就能识别出来复制。">这一页是扫描的图片，不能直接选文字</span>
@@ -948,7 +948,7 @@ const state = {
   thumbObserver: null,
   selected: new Set(),
   fitMode: 'page',  // open documents whole; 适合宽度 switches to width
-  rotation: 0,      // 向左 / 向右旋转: how far the pages are turned on screen (the file is not changed)
+  pageRot: {},      // 向左 / 向右旋转: page number → degrees turned on screen, until written into the file
 };
 
 const MODE_NAMES = { view: '查看', convert: '转换', merge: '合并拆分', ocr: '文字识别' };
@@ -1169,9 +1169,9 @@ async function openPdfSource(params, name, path = null) {
 // or the tab's right-click menu). state shows the front tab; the others keep their page, zoom and selection here.
 const docs = [];                                    // { id, doc, password, fileName, filePath, …VIEW_FIELDS }
 let activeDocId = 0, docCounter = 0;
-const VIEW_FIELDS = ['currentPage', 'scale', 'fitScale', 'fitMode', 'selected', 'rotation'];
+const VIEW_FIELDS = ['currentPage', 'scale', 'fitScale', 'fitMode', 'selected', 'pageRot'];
 // A page as the front document shows it: its own turn (/Rotate) and the one picked with 向左 / 向右旋转.
-const viewRotation = (page) => ((page.rotate || 0) + state.rotation) % 360;
+const viewRotation = (page) => ((page.rotate || 0) + (state.pageRot[page.pageNumber || 1] || 0)) % 360;
 const activeDoc = () => docs.find((d) => d.id === activeDocId) || null;
 // Windows ignores case in file names: C:\A.pdf and c:\a.PDF are the same file.
 const samePath = (a, b) => (/^win/i.test(navigator.platform) ? a.toLowerCase() === b.toLowerCase() : a === b);
@@ -1184,7 +1184,7 @@ function stashActive() {
   d.scroll = [stageEl.scrollLeft, stageEl.scrollTop];
 }
 function addDoc(o) {
-  const d = { id: ++docCounter, currentPage: 1, scale: 1, fitScale: 0, fitMode: 'page', selected: new Set(), rotation: 0, fitted: true, ...o };
+  const d = { id: ++docCounter, currentPage: 1, scale: 1, fitScale: 0, fitMode: 'page', selected: new Set(), pageRot: {}, fitted: true, ...o };
   docs.push(d);
   return showDoc(d, 'view');
 }
@@ -1233,7 +1233,7 @@ async function closeDocs(list) {
 }
 function showNoDoc() {
   if (state.renderTask) { try { state.renderTask.cancel(); } catch (e) {} }
-  Object.assign(state, { pdfDoc: null, password: '', fileName: '', filePath: null, numPages: 0, currentPage: 1, selected: new Set(), rotation: 0 });
+  Object.assign(state, { pdfDoc: null, password: '', fileName: '', filePath: null, numPages: 0, currentPage: 1, selected: new Set(), pageRot: {} });
   if (state.thumbObserver) state.thumbObserver.disconnect();
   $('#rail').querySelectorAll('.thumb').forEach((n) => n.remove());
   const blank = document.createElement('canvas');     // lets the last page's drawing go
@@ -1289,8 +1289,8 @@ document.addEventListener('keydown', (e) => {
   }
 });
 // 合并拆分 rewrote a file that is open in a tab: the tab shows the file as it now is.
-// turned: a turn of the pages now written into the file, no longer to be added on screen (向左 / 向右旋转).
-async function reloadDocFile(path, bytes, turned = 0) {
+// turned: page number → a turn now written into the file, no longer to be added on screen (向左 / 向右旋转).
+async function reloadDocFile(path, bytes, turned = {}) {
   const d = docAt(path);
   if (!d) return;
   const { doc } = await loadPdf({ data: bytes.slice() }, d.fileName).result;
@@ -1298,7 +1298,7 @@ async function reloadDocFile(path, bytes, turned = 0) {
   const front = d.id === activeDocId;
   if (front) { stashActive(); activeDocId = 0; }
   const old = d.doc;
-  Object.assign(d, { doc, password: '', selected: new Set(), currentPage: Math.min(d.currentPage, doc.numPages), rotation: (d.rotation - turned + 360) % 360 });
+  Object.assign(d, { doc, password: '', selected: new Set(), currentPage: Math.min(d.currentPage, doc.numPages), pageRot: restRot(d.pageRot, turned) });
   if (front) await showDoc(d); else renderTabs();
   old.destroy();
 }
@@ -1760,34 +1760,43 @@ $('#zoomIn').addEventListener('click', () => zoomBy(1.2));
 $('#zoomOut').addEventListener('click', () => zoomBy(1 / 1.2));
 $('#zoomFit').addEventListener('click', () => { state.fitMode = 'width'; renderMainPage(state.currentPage, true); });
 $('#zoomPage').addEventListener('click', () => { state.fitMode = 'page'; renderMainPage(state.currentPage, true); });
-// 向左 / 向右旋转: every page of the document turns on screen (and when printed from here); the file stays as it is.
-function rotateView(delta) {
+// 向左 / 向右旋转: one page turns (the one shown, or the one whose thumbnail was right-clicked); the others stay. The turn is
+// written into the file a moment after the last click, without asking (a PDF on this computer that has no password:
+// rewriting a protected one would drop its protection, and a picture would lose quality; those turn on screen only).
+function rotateView(delta, num = state.currentPage) {
   if (!state.pdfDoc) return;
-  state.rotation = (state.rotation + delta + 360) % 360;
-  buildThumbRail();
-  renderMainPage(state.currentPage, true);
-  // The turn is written into the file a moment after the last click, without asking (a PDF on this computer that has
-  // no password: rewriting a protected one would drop its protection, and a picture would lose quality; those turn on
-  // screen only).
+  state.pageRot = { ...state.pageRot, [num]: ((state.pageRot[num] || 0) + delta + 360) % 360 };
+  const thumb = document.querySelector(`.thumb[data-page="${num}"] canvas`);
+  if (thumb) renderThumb(num, thumb).catch(() => {});
+  if (num === state.currentPage) renderMainPage(num, true);
   const d = activeDoc();
   if (!d) return;
   clearTimeout(d.rotTimer);
   d.rotTimer = setTimeout(() => { d.rotTimer = null; saveRotation(d); }, 700);
 }
+// What is left of the screen turns once some are in the file (page number → degrees; turns of 0 dropped)
+function restRot(all, done) {
+  const out = {};
+  for (const [n, deg] of Object.entries(all || {})) { const v = ((deg - (done[n] || 0)) % 360 + 360) % 360; if (v) out[n] = v; }
+  return out;
+}
+const canRewrite = async (d) => !!(window.electronAPI && d.filePath && !d.doc.isImage && /\.pdf$/i.test(d.filePath) &&
+  !(await d.doc.getMetadata()).info.EncryptFilterName);
 async function saveRotation(d) {
   if (d.savingRot) { d.rotAgain = true; return; }
-  const turned = d.id === activeDocId ? state.rotation : d.rotation;
-  const api = window.electronAPI;
-  if (!turned || !api || !d.filePath || d.doc.isImage || !/\.pdf$/i.test(d.filePath)) return;
-  if ((await d.doc.getMetadata()).info.EncryptFilterName) return;
+  const turned = { ...(d.id === activeDocId ? state.pageRot : d.pageRot) };
+  if (!Object.keys(turned).length || !(await canRewrite(d))) return;
   d.savingRot = true;
   $('#rotNote').hidden = true;
   try {
     await ensureLibs();
     const pdf = await PDFDocument.load(await d.doc.getData());
-    for (const pg of pdf.getPages()) pg.setRotation(degrees((pg.getRotation().angle + turned) % 360));
+    for (const [n, deg] of Object.entries(turned)) {
+      const pg = pdf.getPage(+n - 1);
+      pg.setRotation(degrees((pg.getRotation().angle + deg) % 360));
+    }
     const bytes = await pdf.save();
-    const r = await api.replaceFile(d.filePath, bytes);
+    const r = await window.electronAPI.replaceFile(d.filePath, bytes);
     if (r.error) throw new Error(r.error);
     await reloadDocFile(d.filePath, bytes, turned);   // the tab shows the file as it now is, turned
   } catch (err) {
@@ -1795,6 +1804,42 @@ async function saveRotation(d) {
   } finally {
     d.savingRot = false;
     if (d.rotAgain) { d.rotAgain = false; saveRotation(d); }
+  }
+}
+// 删除第 n 页 (the page and thumbnail menus): that page goes from the file, the others stay as they are. It asks first:
+// the file is rewritten and the page cannot be brought back. A protected PDF (rewriting drops its protection) and a
+// picture can't lose pages here; the last page can't go.
+async function deletePage(num) {
+  const d = activeDoc();
+  if (!d || d.doc.isImage) return;
+  if (d.doc.numPages < 2) { showMessage(t('不能删除'), t('这是文档里唯一的一页。')); return; }
+  if (!(await canRewrite(d))) {
+    showMessage(t('不能删除'), window.electronAPI && d.filePath ? t('有密码的 PDF 不能在这里删页（会去掉它的密码）。可以在「合并拆分」里删除后另存。') : t('这个文档不是这台电脑上的文件，不能删页。'));
+    return;
+  }
+  const answer = await askChoice(t('删除第 {n} 页？', { n: num }), t('「{name}」里的这一页会从文件中删除，其他页面不变。删除后不能撤销。', { name: d.fileName }), [
+    { label: t('删除'), value: 'delete', danger: true }, { label: t('取消'), value: 'keep', primary: true, cancel: true },
+  ]);
+  if (answer !== 'delete' || !docs.includes(d)) return;
+  if (d.rotTimer) { clearTimeout(d.rotTimer); d.rotTimer = null; }
+  while (d.savingRot) await new Promise((res) => setTimeout(res, 50));
+  await saveRotation(d);                              // a turn not saved yet goes into the file first
+  $('#rotNote').hidden = true;
+  try {
+    await ensureLibs();
+    const pdf = await PDFDocument.load(await d.doc.getData());
+    pdf.removePage(num - 1);
+    const bytes = await pdf.save();
+    const r = await window.electronAPI.replaceFile(d.filePath, bytes);
+    if (r.error) throw new Error(r.error);
+    // screen turns of the pages after it move up one place
+    const live = d.id === activeDocId ? state.pageRot : d.pageRot, moved = {};
+    for (const [n, deg] of Object.entries(live || {})) if (+n !== num) moved[+n > num ? +n - 1 : n] = deg;
+    if (d.id === activeDocId) state.pageRot = moved; else d.pageRot = moved;
+    if (d.id === activeDocId && state.currentPage > num) state.currentPage -= 1;
+    await reloadDocFile(d.filePath, bytes);
+  } catch (err) {
+    showMessage(t('没有删除'), errorText(err));
   }
 }
 $('#rotL').addEventListener('click', () => rotateView(-90));
@@ -1959,7 +2004,8 @@ function highlightCurrentThumb() {
     el.classList.toggle('current', parseInt(el.dataset.page,10) === state.currentPage);
   });
   const current = document.querySelector('.thumb.current');
-  if (current) current.scrollIntoView({ block: 'nearest' });
+  // not while a right-click menu is open: scrolling closes it (a page drawn again after a save would do that)
+  if (current && !document.querySelector('.ctx:not([hidden])')) current.scrollIntoView({ block: 'nearest' });
 }
 function renderThumbStates() {
   const showCheck = isSelectScreen(state.mode);
@@ -3299,7 +3345,7 @@ function currentPrintSource() {
   }
   if (!state.pdfDoc) return null;
   const pages = [];
-  for (let i = 1; i <= state.numPages; i++) pages.push({ doc: state.pdfDoc, num: i, rot: state.rotation });
+  for (let i = 1; i <= state.numPages; i++) pages.push({ doc: state.pdfDoc, num: i, rot: state.pageRot[i] || 0 });
   return { name: state.fileName, merge: false, pages, current: state.currentPage };
 }
 function updatePrintBtn() {
@@ -3534,8 +3580,10 @@ function viewerMenu(num, onThumb) {
     '-',
     !onThumb && { label: t('适合页面'), run: () => $('#zoomPage').click() },
     !onThumb && { label: t('适合宽度'), run: () => $('#zoomFit').click() },
-    !onThumb && { label: t('向左旋转'), run: () => rotateView(-90) },
-    !onThumb && { label: t('向右旋转'), run: () => rotateView(90) },
+    '-',
+    { label: t('向左旋转第 {n} 页', { n: num }), run: () => rotateView(-90, num) },
+    { label: t('向右旋转第 {n} 页', { n: num }), run: () => rotateView(90, num) },
+    !state.pdfDoc.isImage && { label: t('删除第 {n} 页', { n: num }), danger: true, run: () => deletePage(num) },
     '-',
     { label: t('加入合并拆分'), run: () => { setMode('merge'); $('#orgAddCurrent').click(); } },
   ]);
