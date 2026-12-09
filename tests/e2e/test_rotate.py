@@ -2,22 +2,34 @@
 # was right-clicked): the page, its thumbnail and its selectable words turn, the other pages stay, and the turn is
 # written into the PDF a moment later without asking (closing the tab at once still saves it). Deleting asks first, takes
 # that one page out of the file and keeps the others (and turns not saved yet). A password-protected PDF and a picture
-# turn on screen only; they can't lose pages here, nor can the last page go.
+# turn on screen only; they can't lose pages here, nor can the last page go. A JPG, PNG or BMP picture's turn is saved too:
+# a JPG keeps its image data byte for byte (only the Exif orientation changes, added when it has none), PNG and BMP are
+# written again turned, pixel for pixel. A GIF turns on screen only.
 import hashlib, shutil, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from playwright.sync_api import sync_playwright
+from PIL import Image, ImageChops, ImageOps
 from pypdf import PdfReader
 from helpers import App, FIX, Report, display, out_dir
 
 D = out_dir('rotate-files')
 for n in ('doc1.pdf', 'doc2.pdf', 'landscape.pdf', 'locked.pdf'):
     shutil.copy(FIX / n, D / n)
-shutil.copy(FIX / 'img' / 'photo.jpg', D / 'photo.jpg')
+for n in ('photo.jpg', 'diagram.png', 'pic.bmp', 'small.gif'):
+    shutil.copy(FIX / 'img' / n, D / n)
+ORIG = {n: Image.open(FIX / 'img' / n).copy() for n in ('diagram.png', 'pic.bmp')}
+base = Image.open(FIX / 'img' / 'photo.jpg')
+ex = Image.Exif(); ex[0x0112] = 6; base.save(D / 'photo6.jpg', quality=92, exif=ex)          # shown tall
+ex = Image.Exif(); ex[0x010F] = 'GR test camera'; base.save(D / 'make.jpg', quality=92, exif=ex)   # Exif, no orientation
+scan = lambda p: Path(p).read_bytes()[Path(p).read_bytes().index(b'\xff\xda'):]   # the compressed image itself
+orient = lambda p: Image.open(p).getexif().get(0x0112)
+shown = lambda p: ImageOps.exif_transpose(Image.open(p)).size
 sha = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
 turns = lambda p: [pg.rotation for pg in PdfReader(str(p)).pages]
 heads = lambda p: [(pg.extract_text() or '').split('\n')[0].strip() for pg in PdfReader(str(p)).pages]
-KEPT = {n: sha(D / n) for n in ('doc2.pdf', 'locked.pdf', 'photo.jpg')}
+KEPT = {n: sha(D / n) for n in ('doc2.pdf', 'locked.pdf', 'small.gif')}
+SCAN = {n: scan(D / n) for n in ('photo.jpg', 'photo6.jpg', 'make.jpg')}
 r = Report()
 check = r.check
 
@@ -107,14 +119,39 @@ with display(), sync_playwright() as pw:
         ev('() => { deletePage(2); }'); pg.wait_for_selector('#msgDlg:not([hidden])', timeout=10000)
         check('protected_no_delete', [pg.text_content('#msgTitle'), sha(D / 'locked.pdf') == KEPT['locked.pdf']] == ['不能删除', True], pg.text_content('#msgText'))
         pg.click('#msgOk')
-        app.start(D / 'photo.jpg'); pg.wait_for_function('state.fileName === "photo.jpg"', timeout=30000); pg.wait_for_timeout(500)
-        before_shape = shape('#pageCanvas')
-        pg.click('#rotR'); pg.wait_for_timeout(1500)
+        def picture(name, clicks):
+            app.start(D / name); pg.wait_for_function(f'state.fileName === "{name}"', timeout=30000); pg.wait_for_timeout(500)
+            for c in clicks: pg.click(c)
+            pg.wait_for_function(saved, timeout=30000); pg.wait_for_timeout(500)
+            return shape('#pageCanvas')
+        # JPG: right once → orientation 6 added; image data untouched; shown tall here and by other programs
+        on = picture('photo.jpg', ['#rotR'])
+        check('jpg_saved_without_recompressing', [on, orient(D / 'photo.jpg'), shown(D / 'photo.jpg'), scan(D / 'photo.jpg') == SCAN['photo.jpg']] == ['tall', 6, (800, 1200), True],
+              [on, orient(D / 'photo.jpg'), shown(D / 'photo.jpg')])
         pg.click('#pageWrap', button='right')
         menu = ev('[...document.querySelectorAll(".ctx .ctx-item span")].map(s => s.textContent)')
         pg.keyboard.press('Escape')
-        check('picture_turns_on_screen_only_no_delete', [before_shape, shape('#pageCanvas'), sha(D / 'photo.jpg') == KEPT['photo.jpg'], any('删除' in m for m in menu)] == ['wide', 'tall', True, False],
-              [before_shape, shape('#pageCanvas'), menu])
+        check('picture_no_delete', not any('删除' in m for m in menu), menu)
+        on = picture('photo6.jpg', ['#rotL'])          # already turned by the camera: back to upright
+        check('jpg_orientation_changed_in_place', [on, orient(D / 'photo6.jpg'), scan(D / 'photo6.jpg') == SCAN['photo6.jpg']] == ['wide', 1, True], [on, orient(D / 'photo6.jpg')])
+        on = picture('make.jpg', ['#rotR', '#rotR'])  # Exif without an orientation: added, the camera name kept
+        ex = Image.open(D / 'make.jpg').getexif()
+        check('jpg_orientation_added_to_exif', [on, ex.get(0x0112), ex.get(0x010F), scan(D / 'make.jpg') == SCAN['make.jpg']] == ['wide', 3, 'GR test camera', True],
+              [on, dict(ex)])
+        # PNG (transparent background) and BMP: written again turned, pixel for pixel
+        on = picture('diagram.png', ['#rotR'])
+        now, want = Image.open(D / 'diagram.png').convert('RGBA'), ORIG['diagram.png'].convert('RGBA').transpose(Image.ROTATE_270)
+        solid = want.getchannel('A').point(lambda a: 255 if a == 255 else 0)
+        same = now.size == want.size and not ImageChops.difference(now.getchannel('A'), want.getchannel('A')).getbbox() and \
+            not ImageChops.difference(Image.composite(now, want, solid), want).getbbox()   # colours where it is solid
+        check('png_written_turned', [on, now.size, bool(same)] == ['tall', (480, 640), True], [on, now.size])
+        on = picture('pic.bmp', ['#rotL'])
+        now = Image.open(D / 'pic.bmp')
+        check('bmp_written_turned', [on, now.format, now.size, not ImageChops.difference(now.convert('RGB'), ORIG['pic.bmp'].convert('RGB').transpose(Image.ROTATE_90)).getbbox()] == ['tall', 'BMP', (90, 120), True],
+              [on, now.format, now.size])
+        app.start(D / 'small.gif'); pg.wait_for_function('state.fileName === "small.gif"', timeout=30000); pg.wait_for_timeout(500)
+        pg.click('#rotR'); pg.wait_for_timeout(1500)
+        check('gif_turns_on_screen_only', [ev('state.pageRot'), shape('#pageCanvas'), sha(D / 'small.gif') == KEPT['small.gif']] == [{'1': 90}, 'tall', True])
         check('no_page_errors', not errs, errs)
         b.close()
     finally:

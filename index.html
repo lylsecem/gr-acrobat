@@ -1293,7 +1293,7 @@ document.addEventListener('keydown', (e) => {
 async function reloadDocFile(path, bytes, turned = {}) {
   const d = docAt(path);
   if (!d) return;
-  const { doc } = await loadPdf({ data: bytes.slice() }, d.fileName).result;
+  const doc = d.doc.isImage ? await imageDoc(new Blob([bytes])) : (await loadPdf({ data: bytes.slice() }, d.fileName).result).doc;
   if (!docs.includes(d)) { doc.destroy(); return; }
   const front = d.id === activeDocId;
   if (front) { stashActive(); activeDocId = 0; }
@@ -1343,6 +1343,8 @@ async function imageDoc(blob) {
     maxScale: Math.min(1 / 0.75, Math.sqrt(40e6 / (w * h))),
     getPage: async () => page,
     getMetadata: async () => ({ info: {} }),
+    blob,
+    bitmap: bmp,
     getData() {
       if (!pdf) { pdf = imagePdf(bmp, w, h, blob); pdf.catch(() => { pdf = null; }); }
       return pdf.then((bytes) => bytes.slice());      // pdf.js takes over the bytes it is given
@@ -1761,8 +1763,8 @@ $('#zoomOut').addEventListener('click', () => zoomBy(1 / 1.2));
 $('#zoomFit').addEventListener('click', () => { state.fitMode = 'width'; renderMainPage(state.currentPage, true); });
 $('#zoomPage').addEventListener('click', () => { state.fitMode = 'page'; renderMainPage(state.currentPage, true); });
 // 向左 / 向右旋转: one page turns (the one shown, or the one whose thumbnail was right-clicked); the others stay. The turn is
-// written into the file a moment after the last click, without asking (a PDF on this computer that has no password:
-// rewriting a protected one would drop its protection, and a picture would lose quality; those turn on screen only).
+// written into the file a moment after the last click, without asking: a PDF on this computer that has no password
+// (rewriting a protected one would drop its protection), and a JPG, PNG or BMP picture. Others turn on screen only.
 function rotateView(delta, num = state.currentPage) {
   if (!state.pdfDoc) return;
   state.pageRot = { ...state.pageRot, [num]: ((state.pageRot[num] || 0) + delta + 360) % 360 };
@@ -1780,8 +1782,8 @@ function restRot(all, done) {
   for (const [n, deg] of Object.entries(all || {})) { const v = ((deg - (done[n] || 0)) % 360 + 360) % 360; if (v) out[n] = v; }
   return out;
 }
-const canRewrite = async (d) => !!(window.electronAPI && d.filePath && !d.doc.isImage && /\.pdf$/i.test(d.filePath) &&
-  !(await d.doc.getMetadata()).info.EncryptFilterName);
+const canRewrite = async (d) => !!(window.electronAPI && d.filePath && (d.doc.isImage ? /\.(jpe?g|png|bmp)$/i.test(d.filePath)
+  : /\.pdf$/i.test(d.filePath) && !(await d.doc.getMetadata()).info.EncryptFilterName));
 async function saveRotation(d) {
   if (d.savingRot) { d.rotAgain = true; return; }
   const turned = { ...(d.id === activeDocId ? state.pageRot : d.pageRot) };
@@ -1789,13 +1791,19 @@ async function saveRotation(d) {
   d.savingRot = true;
   $('#rotNote').hidden = true;
   try {
-    await ensureLibs();
-    const pdf = await PDFDocument.load(await d.doc.getData());
-    for (const [n, deg] of Object.entries(turned)) {
-      const pg = pdf.getPage(+n - 1);
-      pg.setRotation(degrees((pg.getRotation().angle + deg) % 360));
+    let bytes;
+    if (d.doc.isImage) {
+      bytes = await turnedPicture(d.doc, d.filePath, turned[1] || 0);
+      if (!bytes) return;                             // one this can't write (a picture with see-through parts as BMP…)
+    } else {
+      await ensureLibs();
+      const pdf = await PDFDocument.load(await d.doc.getData());
+      for (const [n, deg] of Object.entries(turned)) {
+        const pg = pdf.getPage(+n - 1);
+        pg.setRotation(degrees((pg.getRotation().angle + deg) % 360));
+      }
+      bytes = await pdf.save();
     }
-    const bytes = await pdf.save();
     const r = await window.electronAPI.replaceFile(d.filePath, bytes);
     if (r.error) throw new Error(r.error);
     await reloadDocFile(d.filePath, bytes, turned);   // the tab shows the file as it now is, turned
@@ -1805,6 +1813,107 @@ async function saveRotation(d) {
     d.savingRot = false;
     if (d.rotAgain) { d.rotAgain = false; saveRotation(d); }
   }
+}
+// A picture's file turned clockwise by deg: a JPG keeps its compressed image and only its Exif orientation changes (as
+// cameras and phones do; Windows and this program show it turned), so a photo loses nothing however often it turns.
+// PNG is drawn again turned (lossless), BMP too (24-bit, so not one with see-through parts). null when it can't be.
+async function turnedPicture(doc, filePath, deg) {
+  if (!deg) return null;
+  const src = new Uint8Array(await doc.blob.arrayBuffer());
+  if (/\.jpe?g$/i.test(filePath)) return jpegTurn(src, deg);
+  const png = /\.png$/i.test(filePath);
+  const side = deg % 180 !== 0, w = side ? doc.height : doc.width, h = side ? doc.width : doc.height;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: !png });
+  ctx.translate(w / 2, h / 2);                        // a quarter turn about the middle lands pixels on pixels
+  ctx.rotate(deg * Math.PI / 180);
+  ctx.drawImage(doc.bitmap, -doc.width / 2, -doc.height / 2);
+  try {
+    if (png) return new Uint8Array(await (await new Promise((res) => c.toBlob(res, 'image/png'))).arrayBuffer());
+    return bmpBytes(ctx.getImageData(0, 0, w, h).data, w, h);
+  } finally {
+    c.width = c.height = 0;
+  }
+}
+function bmpBytes(px, w, h) {
+  const row = (w * 3 + 3) & ~3, size = 54 + row * h;
+  const out = new Uint8Array(size), v = new DataView(out.buffer);
+  out[0] = 0x42; out[1] = 0x4D;
+  v.setUint32(2, size, true); v.setUint32(10, 54, true); v.setUint32(14, 40, true);
+  v.setInt32(18, w, true); v.setInt32(22, h, true); v.setUint16(26, 1, true); v.setUint16(28, 24, true);
+  v.setUint32(34, row * h, true); v.setInt32(38, 3780, true); v.setInt32(42, 3780, true);   // 96 dpi
+  for (let y = 0; y < h; y++) {                       // rows bottom up, pixels as blue, green, red
+    let o = 54 + (h - 1 - y) * row;
+    for (let s = y * w * 4, e = s + w * 4; s < e; s += 4) {
+      if (px[s + 3] < 255) return null;
+      out[o++] = px[s + 2]; out[o++] = px[s + 1]; out[o++] = px[s];
+    }
+  }
+  return out;
+}
+// Exif orientation: 1 6 3 8 are 0 90 180 270 degrees clockwise, 2 7 4 5 the same mirrored; a turn moves along its row.
+function jpegTurn(b, deg) {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (b.length < 4 || dv.getUint16(0) !== 0xFFD8) return null;
+  const turn = (o) => {
+    const row = [2, 7, 4, 5].includes(o) ? [2, 7, 4, 5] : [1, 6, 3, 8];
+    return row[(Math.max(0, row.indexOf(o)) + deg / 90) % 4];
+  };
+  let pos = 2, at = 2;
+  while (pos + 4 <= b.length) {
+    const marker = dv.getUint16(pos), len = dv.getUint16(pos + 2);
+    if ((marker & 0xFF00) !== 0xFF00 || marker === 0xFFDA || len < 2) break;   // the image data starts
+    if (marker === 0xFFE0) at = pos + 2 + len;        // JFIF stays first
+    if (marker === 0xFFE1 && len >= 16 && String.fromCharCode(...b.subarray(pos + 4, pos + 10)) === 'Exif\0\0') return exifTurn(b, dv, pos, len, turn);
+    pos += 2 + len;
+  }
+  // no Exif yet: a small one that says only the orientation
+  const app = new Uint8Array([0xFF, 0xE1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4D, 0x4D, 0, 0x2A, 0, 0, 0, 8,
+    0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, turn(1), 0, 0, 0, 0, 0, 0]);
+  const out = new Uint8Array(b.length + app.length);
+  out.set(b.subarray(0, at)); out.set(app, at); out.set(b.subarray(at), at + app.length);
+  return out;
+}
+function exifTurn(b, dv, pos, len, turn) {
+  const t0 = pos + 10, end = pos + 2 + len, le = dv.getUint16(t0) === 0x4949;
+  const u16 = (o) => dv.getUint16(t0 + o, le), u32 = (o) => dv.getUint32(t0 + o, le);
+  const ifd = u32(4);
+  if (t0 + ifd + 2 > end) return null;
+  const n = u16(ifd);
+  if (t0 + ifd + 6 + n * 12 > end) return null;
+  for (let i = 0; i < n; i++) {
+    const e = ifd + 2 + i * 12;
+    if (u16(e) === 0x0112) {                          // there: changed in place
+      const out = b.slice();
+      new DataView(out.buffer).setUint16(t0 + e + 8, turn(u16(e + 8)), le);
+      return out;
+    }
+  }
+  // Exif without an orientation: its first list of tags is copied to the end with one added (tags stay in order;
+  // everything else keeps its place, so what points into it still does)
+  const pad = (end - t0) % 2, add = pad + 6 + (n + 1) * 12;
+  if (len + add > 0xFFFF) return null;
+  const out = new Uint8Array(b.length + add), ov = new DataView(out.buffer);
+  out.set(b.subarray(0, end)); out.set(b.subarray(end), end + add);
+  const at = end - t0 + pad;
+  ov.setUint16(pos + 2, len + add);
+  ov.setUint32(t0 + 4, at, le);
+  ov.setUint16(t0 + at, n + 1, le);
+  let dst = t0 + at + 2, mine = false;
+  const put = () => {
+    ov.setUint16(dst, 0x0112, le); ov.setUint16(dst + 2, 3, le); ov.setUint32(dst + 4, 1, le); ov.setUint16(dst + 8, turn(1), le);
+    dst += 12; mine = true;
+  };
+  for (let i = 0; i < n; i++) {
+    const e = t0 + ifd + 2 + i * 12;
+    if (!mine && dv.getUint16(e, le) > 0x0112) put();
+    out.set(b.subarray(e, e + 12), dst); dst += 12;
+  }
+  if (!mine) put();
+  ov.setUint32(dst, u32(ifd + 2 + n * 12), le);
+  return out;
 }
 // 删除第 n 页 (the page and thumbnail menus): that page goes from the file, the others stay as they are. It asks first:
 // the file is rewritten and the page cannot be brought back. A protected PDF (rewriting drops its protection) and a

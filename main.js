@@ -295,10 +295,11 @@ ipcMain.handle('pdf:save-beside', (_e, srcPath, bytes) => {
   }
   return { error: mt('原文档的文件夹里同名的拆分文件太多了。') };
 });
-// The original rewritten without the pages split off it: written beside it first, then put in its place, so a
-// failure leaves the original as it was. { ok } or { error }.
+// The original rewritten (pages split off it, a page deleted or turned; a picture opened here, turned): written beside
+// it first, then put in its place, so a failure leaves the original as it was. { ok } or { error }.
 ipcMain.handle('pdf:replace', async (_e, filePath, bytes) => {
-  if (!isPdfPath(filePath) || !fs.existsSync(filePath)) return { error: mt('找不到原文档。') };
+  const ok = isPdfPath(filePath) || (allowed.has(filePath) && IMG_EXT.test(filePath));
+  if (!ok || !fs.existsSync(filePath)) return { error: mt('找不到原文档。') };
   const open = handles.get(filePath);               // a large file read in pieces has a handle kept open
   if (open) { handles.delete(filePath); await open.then((h) => h.close()).catch(() => {}); }
   prefetched.delete(filePath);

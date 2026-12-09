@@ -1,3 +1,2 @@
-3.2.1
-- In View, “Rotate left” and “Rotate right” now turn only the page you are looking at; the other pages stay as they are. Right-click a thumbnail to turn that page. The turn is still saved into the file by itself.
-- In View, right-click a page or a thumbnail to “Delete page n”: only that page is removed, the others stay. It asks first and cannot be undone. Password-protected PDFs and pictures can't lose pages here.
+3.2.2
+- In View, a turned picture is now saved into its file by itself, too. A JPG photo only gets its orientation mark changed and is not compressed again, so it keeps its quality; PNG and BMP pictures are written again turned, without loss. GIF and WebP pictures still turn on screen only.
