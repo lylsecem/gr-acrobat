@@ -39,8 +39,8 @@ tests/         端到端测试、测试文件生成（make_fixtures.py 只清空
 - **不引入框架或打包工具**：纯 HTML/CSS/JS。index.html 是普通 script，全局作用域；函数声明只在本 script 内提升。
 - **安全**：contextIsolation 打开、nodeIntegration 关闭；页面只能读启动时交给它的文件（main.js 的 `allowed`），
   写文件只有 `pdf:save-beside`（原名_N.pdf，绝不覆盖）、`pdf:replace`（先写临时文件再替换；图片只限打开过的那个文件，查看里旋转后用）、页面转图片的
-  `export:folder` / `export:image`（只在文档旁边或「转换」里用文件夹窗口选的文件夹里写 png/jpg，同名加「 (2)」，
-  绝不覆盖），以及图片转 PDF 的 `convert:write-pdf`（只写到 Windows 保存窗口里选的那个路径）；`export:show` 只在
+  `export:folder` / `export:image`（只在文档旁边或「转换」里用文件夹窗口选的文件夹里写 png/jpg，「一键拆分」在它新建的
+  文件夹里写单页 PDF，同名加「 (2)」，绝不覆盖），以及图片转 PDF 的 `convert:write-pdf`（只写到 Windows 保存窗口里选的那个路径）；`export:show` 只在
   资源管理器里显示它刚存的文件。测试用 `GR_TEST_DIALOGS`（一个 JSON 文件）代替保存窗口和文件夹窗口的回答。`GR_AI_ANTHROPIC_URL` 把 Claude 的请求指向测试用的替身服务。
   `GR_TEST_RESIDENT` 让程序当作开了「开机后台预加载」，
   而不改 Windows 的开机启动列表（预加载模式下关闭窗口会隐藏并重新载入页面，忘记这次的一切）。

@@ -307,6 +307,16 @@ const TEXTS = {
   '这个文档不是这台电脑上的文件，不能删页。': ["This document isn't a file on this computer, so its pages can't be deleted.", 'เอกสารนี้ไม่ใช่ไฟล์บนคอมพิวเตอร์เครื่องนี้ จึงลบหน้าไม่ได้'],
   '没有删除': ['Not deleted', 'ไม่ได้ลบ'],
 
+  // ---- 一键拆分 (合并拆分)
+  '一键拆分': ['Split all pages', 'แยกทุกหน้า'],
+  '把每一页拆成单独的文件': ['Make every page a file of its own', 'แยกทุกหน้าเป็นไฟล์ละหน้า'],
+  '把{names}的每一页拆成单独的文件（共 {n} 个），存到原文档所在文件夹里新建的同名文件夹。': ['Every page of {names} becomes a file of its own ({n} files), saved in a new folder of the same name beside the original.', 'ทุกหน้าของ {names} จะเป็นไฟล์ละหน้า ({n} ไฟล์) บันทึกในโฟลเดอร์ใหม่ชื่อเดียวกันข้างไฟล์ต้นฉบับ'],
+  '拆分成什么格式？': ['Split into which format?', 'แยกเป็นรูปแบบใด'],
+  '图片（PNG）': ['Pictures (PNG)', 'รูปภาพ (PNG)'],
+  '正在拆分… {k} / {n}': ['Splitting… {k} / {n}', 'กำลังแยก… {k} / {n}'],
+  '这个文档不是这台电脑上的文件。': ["This document isn't a file on this computer.", 'เอกสารนี้ไม่ใช่ไฟล์บนคอมพิวเตอร์เครื่องนี้'],
+  '已拆分为 {n} 个文件': ['Split into {n} files', 'แยกเป็น {n} ไฟล์'],
+
   // ---- AI 识别
   'AI 识别': ['AI recognition', 'อ่านด้วย AI'],
   '设置': ['Settings', 'ตั้งค่า'],

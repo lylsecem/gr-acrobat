@@ -1,2 +1,3 @@
-3.2.2
-- In View, a turned picture is now saved into its file by itself, too. A JPG photo only gets its orientation mark changed and is not compressed again, so it keeps its quality; PNG and BMP pictures are written again turned, without loss. GIF and WebP pictures still turn on screen only.
+3.2.3
+- Merge & split has a new “Split all pages” button: every page of a document becomes a file of its own, PDF or picture, in a new folder of the same name beside the original.
+- Fixed: after the program's page stopped unexpectedly (it can happen on an older PC short of memory, or with a graphics driver fault), opening a file showed only an empty window. It now recovers by itself and the file opens.

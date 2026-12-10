@@ -718,6 +718,7 @@
         <span class="progress-line" id="orgStatus"></span>
         <label class="org-name-l">文件名 <input type="text" id="orgName" value="合并结果"></label>
         <button class="btn" id="orgExportSel" disabled>仅导出所选</button>
+        <button class="btn" id="orgSplitAll" disabled title="把每一页拆成单独的文件">一键拆分</button>
         <button class="btn primary" id="orgExport" disabled>合并并下载</button>
       </div>
     </section>
@@ -2390,6 +2391,7 @@ const org = {
   previewTask: null,
 };
 const orgGridEl = $('#orgGrid');
+let orgSplittingAll = false;                     // 一键拆分 is writing files
 const orgScrollEl = $('#orgScroll');
 const orgMarkerEl = $('#orgMarker');
 const orgSideEl = $('#orgSide');
@@ -2705,6 +2707,7 @@ function renderOrgDocs() {
   }
   $('#orgTotal').textContent = t('共 {n} 页，{d} 份文档', { n: org.pages.length, d: order.length });
   $('#orgExport').disabled = org.pages.length === 0;
+  $('#orgSplitAll').disabled = org.pages.length === 0 || orgSplittingAll;
   $('#orgSelAll').disabled = org.pages.length === 0;
   $('#orgExpandAll').disabled = !order.some(id => org.collapsed.has(id));
   $('#orgCollapseAll').disabled = !order.some(id => !org.collapsed.has(id));
@@ -3142,6 +3145,7 @@ async function orgExport(onlySelected) {
     orgStatus(t('导出失败：') + (err && err.message ? err.message : err));
   }
   $('#orgExport').disabled = org.pages.length === 0;
+  $('#orgSplitAll').disabled = org.pages.length === 0 || orgSplittingAll;
   $('#orgExportSel').disabled = org.selected.size === 0;
 }
 
@@ -3252,6 +3256,92 @@ async function orgRemoveFromFile(s, idxs) {
 }
 $('#orgExport').addEventListener('click', () => orgExport(false));
 $('#orgExportSel').addEventListener('click', () => orgExport(true));
+
+/* ---- 一键拆分 ---- */
+// Every page of a document becomes a file of its own, a PDF or a picture as the person picks, in a new folder named
+// like the document, beside its file (<name>, or <name> (2)… when that is taken: nothing is overwritten). The pages as
+// they are on the board: in its order, turned as shown, without the ones deleted here. With pages selected, only their
+// documents are split; otherwise every document on the board, each into its own folder.
+async function orgSplitAll() {
+  if (orgSplittingAll || !org.pages.length) return;
+  const api = window.electronAPI;
+  const picked = org.selected.size ? new Set(org.pages.filter((p) => org.selected.has(p.uid)).map((p) => p.src)) : null;
+  const groups = [];
+  for (const p of org.pages) {
+    if (picked && !picked.has(p.src)) continue;
+    let g = groups.find((x) => x.s.id === p.src);
+    if (!g) groups.push(g = { s: org.sources.get(p.src), pages: [] });
+    g.pages.push(p);
+  }
+  const total = groups.reduce((k, g) => k + g.pages.length, 0);
+  const names = groups.map((g) => t('「{name}」', { name: g.s.name })).join(LANG === 'zh' ? '' : ', ');
+  const fmt = await askChoice(t('一键拆分'),
+    t('把{names}的每一页拆成单独的文件（共 {n} 个），存到原文档所在文件夹里新建的同名文件夹。', { names, n: total }) + '\n' + t('拆分成什么格式？'), [
+      { label: 'PDF', value: 'pdf', primary: true }, { label: t('图片（PNG）'), value: 'png' }, { label: t('取消'), value: 'no', cancel: true },
+    ]);
+  if (fmt !== 'pdf' && fmt !== 'png') return;
+  orgSplittingAll = true;
+  $('#orgSplitAll').disabled = true;
+  const done = [], failed = [];
+  let k = 0;
+  try {
+    if (fmt === 'pdf') await ensureLibs();
+    for (const { s, pages } of groups) {
+      const where = s.path || s.besidePath;
+      if (!api || !where) { failed.push(t('「{name}」：{msg}', { name: s.name, msg: t('这个文档不是这台电脑上的文件。') })); k += pages.length; continue; }
+      try {
+        const base = s.name.replace(/\.pdf$/i, '');
+        const folder = await api.makeFolder(where, base, null);
+        if (folder.error) throw new Error(folder.error);
+        const src = fmt === 'pdf' ? await PDFDocument.load(await plainBytes(s.pdfjs, s.password)) : null;
+        let first = null;
+        for (const [i, p] of pages.entries()) {
+          orgStatus(t('正在拆分… {k} / {n}', { k: ++k, n: total }));
+          const bytes = src ? await pagePdfBytes(src, p) : await pagePngBytes(s.pdfjs, p);
+          const r = await api.saveImage(where, folder.dir, `${base}${t('_第{n}页', { n: i + 1 })}.${fmt}`, bytes);
+          if (r.error) throw new Error(r.error);
+          first = first || r.path;
+        }
+        done.push({ folder, first, n: pages.length });
+      } catch (err) {
+        failed.push(t('「{name}」：{msg}', { name: s.name, msg: errorText(err) }));
+      }
+    }
+  } finally {
+    orgSplittingAll = false;
+    $('#orgSplitAll').disabled = org.pages.length === 0;
+  }
+  const n = done.reduce((sum, d) => sum + d.n, 0);
+  orgStatus(n ? t('已拆分为 {n} 个文件', { n }) : '');
+  if (!done.length) { showMessage(t('拆分没有完成'), failed.join('\n')); return; }
+  const text = done.map((d) => t('保存在新建的文件夹里：{path}', { path: d.folder.dir })).join('\n') +
+    (failed.length ? '\n\n' + t('拆分没有完成') + '\n' + failed.join('\n') : '');
+  const answer = await askChoice(t('已拆分为 {n} 个文件', { n }), text,
+    [{ label: t('打开文件夹'), value: 'open', primary: true }, { label: t('知道了'), value: 'ok', cancel: true }]);
+  if (answer === 'open') api.showInFolder(done[0].first);
+}
+// One board page as a PDF of its own (turned as on the board)
+async function pagePdfBytes(src, p) {
+  const out = await PDFDocument.create();
+  const [pg] = await out.copyPages(src, [p.idx]);
+  if (p.rot) pg.setRotation(degrees((pg.getRotation().angle + p.rot) % 360));
+  out.addPage(pg);
+  return out.save();
+}
+// One board page as a PNG at 144 dpi (as 导出为图片), turned as on the board
+async function pagePngBytes(pdfjs, p) {
+  const page = await pdfjs.getPage(p.idx + 1);
+  const viewport = page.getViewport({ scale: 2, rotation: (page.rotate + p.rot) % 360 });
+  const canvas = document.createElement('canvas');
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+  canvas.width = canvas.height = 0;                  // frees the drawing before the next page (older PCs)
+  return new Uint8Array(await blob.arrayBuffer());
+}
+$('#orgSplitAll').addEventListener('click', orgSplitAll);
+if (!window.electronAPI) $('#orgSplitAll').hidden = true;   // the web page can't make folders
 
 renderOrg();
 

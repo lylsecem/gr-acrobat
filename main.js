@@ -224,8 +224,22 @@ function flush() {
   const launch = { action, files: describe([...new Set(files)]) };
   if (!launch.files.length) return;
   if (rendererReady && mainWindow) mainWindow.webContents.send('launch', launch);
-  else pendingLaunches.push(launch);
+  else { pendingLaunches.push(launch); watchPending(); }
   showWindow();
+}
+// A launch must never wait for good: if the page has finished loading and still hasn't asked for its launches
+// 20 s later, it is stuck, and it is loaded again.
+let pendingTimer = null;
+function watchPending() {
+  if (pendingTimer) return;
+  pendingTimer = setTimeout(() => {
+    pendingTimer = null;
+    if (rendererReady || !pendingLaunches.length || !mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.webContents.isLoading()) { watchPending(); return; }
+    perf('page never ready: loaded again');
+    mainWindow.webContents.reload();
+    watchPending();
+  }, 20000);
 }
 
 ipcMain.handle('app:ready', () => {
@@ -343,9 +357,11 @@ ipcMain.handle('export:folder', (_e, srcPath, name, parent) => {
   return { error: mt('文件夹里同名的文件太多了。') };
 });
 // dir: a folder made by export:folder or picked in 转换, or null for beside srcPath. { path, name } or { error }.
+// Pictures of pages, and the one-page PDFs of 一键拆分 (only into a folder made for them).
 ipcMain.handle('export:image', (_e, srcPath, dir, name, bytes) => {
   const where = dir ? (exportDirs.has(dir) ? dir : null) : (isDocPath(srcPath) ? path.dirname(srcPath) : null);
-  if (!where || !isPlainName(name) || !/\.(png|jpe?g)$/i.test(name)) return { error: mt('不知道原文档在哪个文件夹。') };
+  const kind = /\.(png|jpe?g)$/i.test(name) || (dir && /\.pdf$/i.test(name));
+  if (!where || !isPlainName(name) || !kind) return { error: mt('不知道原文档在哪个文件夹。') };
   const ext = path.extname(name), stem = name.slice(0, -ext.length);
   for (let n = 1; n < 1000; n++) {
     const p = path.join(where, n === 1 ? name : `${stem} (${n})${ext}`);
@@ -600,6 +616,14 @@ function createWindow({ show }) {
     }
   });
   mainWindow.on('closed', () => { mainWindow = null; rendererReady = false; });
+  // A page that died (out of memory on an old PC, a graphics driver fault) left the window empty and deaf: files
+  // opened afterwards brought up the window and nothing else. It starts afresh; launches wait for it (app:ready).
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    perf('page gone: ' + details.reason);
+    if (quitting || !mainWindow || mainWindow.isDestroyed()) return;
+    rendererReady = false;
+    mainWindow.webContents.reload();
+  });
 }
 function showWindow() {
   if (!mainWindow) { createWindow({ show: true }); return; }
