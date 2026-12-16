@@ -248,6 +248,13 @@ ipcMain.handle('app:ready', () => {
   return pendingLaunches.splice(0);
 });
 ipcMain.on('perf', (_e, label) => perf(label));
+// 批注 not saved yet in the page: closing the window (or quitting) asks it first, and closes only on its answer.
+let unsaved = false, quitAfterAsk = false;
+ipcMain.on('app:unsaved', (_e, on) => { unsaved = !!on; });
+ipcMain.on('app:close-anyway', () => {
+  unsaved = false;
+  if (quitAfterAsk) { quitAfterAsk = false; app.quit(); } else if (mainWindow) mainWindow.close();
+});
 ipcMain.handle('settings:get', () => ({
   resident: residentEnabled(), platform: process.platform, version: app.getVersion(), ocr: ocrInstalled(),
   update: update && !update.busy ? { state: 'available', version: update.version, notes: update.notes } : null,
@@ -605,6 +612,15 @@ function createWindow({ show }) {
   mainWindow.loadURL(`app://gr/index.html?lang=${lang}`);
   mainWindow.once('ready-to-show', () => { perf('ready-to-show'); if (show) mainWindow.show(); });
   mainWindow.on('close', (e) => {
+    if (unsaved && rendererReady) {
+      e.preventDefault();
+      quitAfterAsk = quitting;                      // 退出 in the tray: quits after the answer
+      quitting = false;
+      if (!mainWindow.isVisible()) mainWindow.show();
+      mainWindow.focus();
+      mainWindow.webContents.send('close-request');
+      return;
+    }
     // In resident mode closing hides the window; the tray's 退出 really quits. Hidden, the page starts afresh, as it
     // would if the program had quit: no document, no 合并拆分 board, nothing half done comes back with the next file.
     // Launches arriving meanwhile wait for the new page (app:ready).
@@ -612,6 +628,7 @@ function createWindow({ show }) {
       e.preventDefault();
       mainWindow.hide();
       rendererReady = false;
+      unsaved = false;
       mainWindow.webContents.reload();
     }
   });
@@ -622,6 +639,7 @@ function createWindow({ show }) {
     perf('page gone: ' + details.reason);
     if (quitting || !mainWindow || mainWindow.isDestroyed()) return;
     rendererReady = false;
+    unsaved = false;
     mainWindow.webContents.reload();
   });
 }

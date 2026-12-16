@@ -183,6 +183,7 @@
     font-size: 13px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default;
   }
   .doc-tab.active .doc-tab-name { font-weight: 500; }
+  .doc-tab.unsaved .doc-tab-name::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }   /* 批注 not saved yet */
   .doc-tab-x {
     flex: none; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 6px;
     padding: 0; border: 0; border-radius: var(--radius-chip); background: none; color: inherit; opacity: 0;
@@ -264,6 +265,47 @@
   .text-layer br::selection { background: transparent; }
   .text-layer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: -1; cursor: default; user-select: none; }
   .text-layer .endOfContent.active { top: 0; }      /* while dragging: the gaps between words keep the selection going */
+  /* 批注: the tools' bar, the layer over the page, the text box being written, the note window */
+  /* 查看's own tools sit under it in the left column: 框选识别文字, 批注, and 批注's tools once it is opened */
+  .nav-sub { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 0 0 0 26px; }
+  .nav-sub:has(> :not([hidden])) { padding: 4px 0 8px 26px; }
+  .nav-sub > .btn { gap: 6px; }
+  .ann-bar { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-left: 14px; }
+  .ann-bar .nudge { white-space: normal; font-size: 12px; line-height: 16px; max-width: 170px; }
+  .ann-tool { display: inline-flex; }
+  .ann-btn.on { background: var(--accent-soft); border-color: var(--accent); }
+  .ann-ico, #annBtn svg { position: relative; display: inline-flex; }
+  .ann-ico svg, #annBtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  .ann-sw { position: absolute; left: 1px; right: 1px; bottom: -3px; height: 3px; border-radius: 1px; }
+  .ann-tool .ann-btn:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .ann-more { width: 20px; padding: 0; margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; font-size: 10px; color: var(--muted); }
+  .ann-pop { position: fixed; z-index: 300; display: flex; flex-direction: column; gap: 8px; padding: 10px;
+    background: var(--sheet); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--float-shadow); }
+  .ann-pop-row { display: flex; align-items: center; gap: 6px; }
+  .ann-pop-row label { flex: none; width: 52px; color: var(--muted); font-size: 13px; }
+  .ann-pop-row input[type=range] { width: 150px; }
+  .ann-pop-row output { flex: none; width: 40px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .ann-color { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--sheet); box-shadow: 0 0 0 1px var(--control); }
+  .ann-color.on { box-shadow: 0 0 0 2px var(--text); }
+  .ann-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+  .ann-layer.drawing { pointer-events: auto; touch-action: none; }
+  /* a tool picked: the pointer over the page is a pencil, its tip in the tool's colour (--ann-cursor, set by annCursor) */
+  .stage.annotating, .stage.annotating *, .stage.annotating .text-layer span { cursor: var(--ann-cursor), crosshair !important; }
+  .stage.annotating .ann-edit { cursor: text !important; }
+  .ann-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+  .ann-hl { mix-blend-mode: multiply; }
+  .ann-drag { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
+  .ann-hot { position: absolute; pointer-events: auto; cursor: pointer; }
+  .ann-edit { position: absolute; z-index: 3; margin: 0; border: 1px dashed var(--accent); border-radius: 0; background: rgba(255, 255, 255, 0.7);
+    line-height: 1.3; resize: none; overflow: hidden; outline: none; box-sizing: border-box; min-height: 1.6em; }
+  .ann-note-pop { position: fixed; z-index: 250; width: 280px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+    background: var(--sheet); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--float-shadow); }
+  .anp-head { font-size: 13px; font-weight: 600; color: var(--muted); }
+  .anp-text { max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.5;
+    user-select: text; -webkit-user-select: text; }
+  .anp-edit { width: 100%; min-height: 96px; padding: 6px 8px; resize: vertical; border: 1px solid var(--control);
+    border-radius: var(--radius-control); background: var(--sheet); color: var(--text); font: 14px/1.5 var(--font-ui); }
+  .anp-actions { display: flex; justify-content: flex-end; gap: 6px; }
   /* 框选识别: a box dragged over a scan or a picture is read by text recognition */
   .box-layer { position: absolute; inset: 0; z-index: 2; cursor: crosshair; touch-action: none; }
   .box-sel { position: absolute; border: 2px solid #0a5ce6; background: rgba(10, 92, 230, 0.12); pointer-events: none; }
@@ -594,6 +636,18 @@
     </div>
     <nav class="nav" id="tabs" aria-label="功能">
         <button class="tab-btn active" data-mode="view"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.75h5.5l2.75 2.75v9.75H4z"/><path d="M9.5 1.75V4.5h2.75M6.25 8h3.5M6.25 10.75h3.5"/></svg>查看</button>
+        <div class="nav-sub" id="viewSub">
+          <button class="btn small" id="boxOcrBtn" hidden title="在页面上拖出一个框，识别框里的字，再复制（Esc 取消）">框选识别文字</button>
+          <button class="btn small" id="annBtn" hidden title="高亮、画线、写批注和文字；按「保存」才存进文件"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3-7.5 7.5H3v-3z"/><path d="M9 4l3 3"/></svg>批注</button>
+          <div class="ann-bar" id="annBar" hidden>
+            <div class="ann-tool"><button class="btn small ann-btn" data-tool="hl" title="选中页面上的文字，就会高亮"><span class="ann-ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5l3.5 3.5-6 6H3.5V8.5z"/><path d="M2.5 14.5h11"/></svg><span class="ann-sw"></span></span>高亮文本</button><button class="btn small ann-more" data-tool="hl" title="颜色、大小和透明度" aria-label="颜色、大小和透明度">▾</button></div>
+            <div class="ann-tool"><button class="btn small ann-btn" data-tool="area" title="在页面上拖出一个框，高亮这块地方"><span class="ann-ico"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="9" stroke-dasharray="2 1.6"/><path d="M5 10.5l2-3 2 2 2-3"/></svg><span class="ann-sw"></span></span>区域高亮</button><button class="btn small ann-more" data-tool="area" title="颜色、大小和透明度" aria-label="颜色、大小和透明度">▾</button></div>
+            <div class="ann-tool"><button class="btn small ann-btn" data-tool="ink" title="按住鼠标在页面上画"><span class="ann-ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 12c1.5-3.5 3-6.5 4.5-5s.5 5 2.5 4 2.5-5 4-6.5"/></svg><span class="ann-sw"></span></span>随意画</button><button class="btn small ann-more" data-tool="ink" title="颜色、大小和透明度" aria-label="颜色、大小和透明度">▾</button></div>
+            <div class="ann-tool"><button class="btn small ann-btn" data-tool="note" title="点一下页面，写一条批注"><span class="ann-ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5z"/><path d="M5 6h6M5 8.5h4"/></svg></span>文字批注</button></div>
+            <div class="ann-tool"><button class="btn small ann-btn" data-tool="box" title="在页面上点一下或拖出一个框，输入文字"><span class="ann-ico"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11"/><path d="M5.5 5.5h5M8 5.5v5.5"/></svg><span class="ann-sw"></span></span>文本框</button><button class="btn small ann-more" data-tool="box" title="颜色、大小和透明度" aria-label="颜色、大小和透明度">▾</button></div>
+            <span class="nudge" id="annHint" hidden></span>
+          </div>
+        </div>
         <button class="tab-btn" data-mode="convert"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.25h10M10 2.75l2.5 2.5L10 7.75M13.5 10.75h-10M6 8.25l-2.5 2.5L6 13.25"/></svg>转换</button>
         <button class="tab-btn" data-mode="merge"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1.75h6.5a.75.75 0 0 1 .75.75v8.75"/><rect x="2.75" y="4.25" width="8" height="10" rx="1"/></svg>合并拆分</button>
         <button class="tab-btn" data-mode="ocr" id="ocrTab" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.25V3a1 1 0 0 1 1-1h2.25M10.75 2H13a1 1 0 0 1 1 1v2.25M14 10.75V13a1 1 0 0 1-1 1h-2.25M5.25 14H3a1 1 0 0 1-1-1v-2.25"/><path d="M5 6h6M5 8.5h6M5 11h3.5"/></svg>文字识别</button>
@@ -602,7 +656,7 @@
       <label class="resident" id="residentRow" hidden><input type="checkbox" id="residentToggle"><span><b style="font-weight:500;color:var(--text)">开机后台预加载</b>旧电脑、机械硬盘打开更快</span></label>
       <div class="addon-row" id="ocrRow" hidden><span>文字识别<b id="ocrState"></b></span><button class="btn ghost small" id="ocrToggle"></button></div>
       <div class="addon-row" id="aiRow" hidden><span>AI 识别<b id="aiState"></b></span><button class="btn ghost small" id="aiSetBtn">设置</button></div>
-      Ctrl+O 打开文件<br>Ctrl+P 打印
+      Ctrl+O 打开文件<br>Ctrl+S 保存<br>Ctrl+Z 撤销批注<br>Ctrl+P 打印
       <div class="lang-row" role="group" aria-label="语言">
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c-1.9 2-2.75 4-2.75 6.25S6.1 12.25 8 14.25M8 1.75c1.9 2 2.75 4 2.75 6.25S9.9 12.25 8 14.25"/></svg>
         <span class="lang-seg" data-no-i18n><button data-lang="zh">中文</button><button data-lang="en">English</button><button data-lang="th">ไทย</button></span>
@@ -616,6 +670,7 @@
       <h1 class="screen-title" id="screenTitle">查看</h1>
       <span class="screen-meta" id="screenMeta"></span>
       <span class="spacer"></span>
+      <button class="btn print-btn" id="saveBtn" hidden disabled title="把批注存进文件（Ctrl+S）"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.25 2.75h9.5l3.5 3.5v10.25a.75.75 0 0 1-.75.75H4.25a.75.75 0 0 1-.75-.75V3.5a.75.75 0 0 1 .75-.75z"/><path d="M6.5 2.75v4h6.5v-4M6.5 17.25v-5.5h7v5.5"/></svg>保存</button>
       <button class="btn primary print-btn" id="printBtn" disabled title="打印（Ctrl+P）"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7V3.5a.75.75 0 0 1 .75-.75h8.5a.75.75 0 0 1 .75.75V7"/><path d="M5 15H4a1.75 1.75 0 0 1-1.75-1.75v-4.5C2.25 7.78 3.03 7 4 7h12c.97 0 1.75.78 1.75 1.75v4.5c0 .97-.78 1.75-1.75 1.75h-1"/><rect x="5" y="11.5" width="10" height="6" rx=".75"/></svg>打印</button>
       <input type="file" id="openInput" accept="application/pdf,.pdf,.jpg,.jpeg,.png,.gif,.bmp,.webp" multiple>
     </header>
@@ -661,7 +716,6 @@
         <span class="nudge" id="zoomLabel"></span>
         <span class="nudge no-text" id="noTextNote" hidden title="扫描件里的字是图片，用「框选识别文字」框住要的字，就能识别出来复制。">这一页是扫描的图片，不能直接选文字</span>
         <span class="nudge" id="rotNote" hidden></span>
-        <button class="btn small" id="boxOcrBtn" hidden title="在页面上拖出一个框，识别框里的字，再复制（Esc 取消）">框选识别文字</button>
       </div>
       <div class="stage" id="stage">
         <div class="stage-empty" id="stageEmpty">
@@ -774,6 +828,13 @@
   <div class="nav-scrim" id="navScrim"></div>
 </div>
 
+<div class="ann-pop" id="annPop" hidden></div>
+<div class="ann-note-pop" id="annNotePop" role="dialog" hidden>
+  <div class="anp-head">批注</div>
+  <div class="anp-text" id="anpText"></div>
+  <textarea class="anp-edit" id="anpEdit" placeholder="写下批注…" hidden></textarea>
+  <div class="anp-actions" id="anpActions"></div>
+</div>
 <div class="pd-back" id="printDlg" hidden>
   <div class="pd" role="dialog" aria-modal="true" aria-labelledby="pdTitle">
     <div class="pd-title" id="pdTitle">打印</div>
@@ -785,12 +846,6 @@
       <label><input type="radio" name="pdRange" value="custom"> 自定义 <input type="text" id="pdCustom" placeholder="如 1-3,5,8"></label>
     </div>
     <div class="pd-group">
-      <div class="pd-label">清晰度</div>
-      <select id="pdQuality">
-        <option value="150">标准 150 dpi（文件大时更快）</option>
-        <option value="200" selected>清晰 200 dpi</option>
-        <option value="300">高清 300 dpi（小字、图纸）</option>
-      </select>
       <label><input type="checkbox" id="pdAutoRot" checked> 横向页面自动旋转，铺满纸张</label>
     </div>
     <div class="pd-note">打印机、纸张大小、份数和双面打印，在下一步的系统打印窗口里选择。</div>
@@ -969,6 +1024,7 @@ function updateTitle() {
   $('#rail').hidden = !state.pdfDoc || (pic && !selecting);   // a picture is one page: no page list to view it
   $('#viewToolbar').hidden = !state.pdfDoc;
   $('#selectToolbar').style.display = selecting ? 'flex' : 'none';
+  syncAnnBar();
 }
 
 /* ---------------- Helpers ---------------- */
@@ -1020,6 +1076,7 @@ document.getElementById('tabs').addEventListener('click', (e) => {
   setMode(btn.dataset.mode);
 });
 function setMode(mode) {
+  if (mode !== state.mode) { commitBoxEditor(); closeNotePop(true); }
   state.mode = mode;
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
   const isPdfMode = isPdfScreen(mode);
@@ -1194,6 +1251,9 @@ function addDoc(o) {
 async function showDoc(d, screen) {
   const switching = d.id !== activeDocId;
   if (switching) {
+    commitBoxEditor();
+    closeNotePop(true);
+    if (!d.reloading) annBarOpen = false;             // 批注's tools: picked again for another document
     stashActive();
     activeDocId = d.id;
     Object.assign(state, { pdfDoc: d.doc, password: d.password, fileName: d.fileName, filePath: d.filePath, numPages: d.doc.numPages });
@@ -1212,9 +1272,10 @@ async function showDoc(d, screen) {
   if (!d.fitted && d.scroll && d.id === activeDocId) [stageEl.scrollLeft, stageEl.scrollTop] = d.scroll;
 }
 async function closeDoc(d) {
+  if (!(await askUnsaved([d]))) return false;
   if (d.rotTimer) { clearTimeout(d.rotTimer); d.rotTimer = null; await saveRotation(d); }
   const i = docs.indexOf(d);
-  if (i < 0) return;
+  if (i < 0) return true;
   if (ocrJob && ocrJob.doc === d.doc) ocrJob.stop();
   docs.splice(i, 1);
   if (d.id === activeDocId) {
@@ -1225,11 +1286,13 @@ async function closeDoc(d) {
     renderTabs();
   }
   d.doc.destroy();
+  syncSaveBtn();
+  return true;
 }
 // The others first, so the front one is not replaced by each of them in turn.
 async function closeDocs(list) {
   const front = activeDoc();
-  for (const d of list) if (d !== front) await closeDoc(d);
+  for (const d of list) if (d !== front && !(await closeDoc(d))) return;   // 取消: the rest stay open
   if (front && list.includes(front)) await closeDoc(front);
 }
 function showNoDoc() {
@@ -1255,7 +1318,7 @@ function renderTabs() {
   const close = t('关闭'), add = t('打开文件（Ctrl+O）');
   bar.innerHTML = docs.map((d) => {
     const on = d.id === activeDocId;
-    return `<div class="doc-tab${on ? ' active' : ''}" data-doc="${d.id}" title="${escapeHtml(d.filePath || d.fileName)}">` +
+    return `<div class="doc-tab${on ? ' active' : ''}${hasUnsaved(d) ? ' unsaved' : ''}" data-doc="${d.id}" title="${escapeHtml(d.filePath || d.fileName)}">` +
       `<button class="doc-tab-name" role="tab" aria-selected="${on}">${escapeHtml(d.fileName)}</button>` +
       `<button class="doc-tab-x" title="${close}" aria-label="${close}"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button></div>`;
   }).join('') +
@@ -1300,7 +1363,8 @@ async function reloadDocFile(path, bytes, turned = {}) {
   if (front) { stashActive(); activeDocId = 0; }
   const old = d.doc;
   Object.assign(d, { doc, password: '', selected: new Set(), currentPage: Math.min(d.currentPage, doc.numPages), pageRot: restRot(d.pageRot, turned) });
-  if (front) await showDoc(d); else renderTabs();
+  d.reloading = true;                                 // the same document: 批注's tools stay as they are
+  try { if (front) await showDoc(d); else renderTabs(); } finally { d.reloading = false; }
   old.destroy();
 }
 
@@ -1397,6 +1461,8 @@ async function renderMainPage(num, fit, { land, keep } = {}) {
   const doc = state.pdfDoc;
   if (!doc) return;
   num = Math.min(Math.max(1, num), state.numPages);
+  if (annEditor && (annEditor.d !== activeDoc() || annEditor.num !== num)) commitBoxEditor();   // written on another page
+  if (annNote && (annNote.d !== activeDoc() || annNote.num !== num)) closeNotePop(true);
   state.currentPage = num;
   $('#pageNumInput').value = num;
 
@@ -1429,7 +1495,7 @@ async function renderMainPage(num, fit, { land, keep } = {}) {
   if (land) { const st = $('#stage'); st.scrollTop = land === 'top' ? 0 : st.scrollHeight; }
 
   if (state.renderTask) { try { state.renderTask.cancel(); } catch(e){} }
-  const task = page.render({ canvasContext: canvas.getContext('2d'), viewport });
+  const task = page.render({ canvasContext: canvas.getContext('2d'), viewport, ...annRenderOpts(doc) });
   state.renderTask = task;
   try { await task.promise; } catch (e) { return; }   // cancelled: a newer drawing took over
   if (keep) $('#pageCanvas').replaceWith(canvas);
@@ -1437,6 +1503,7 @@ async function renderMainPage(num, fit, { land, keep } = {}) {
   $('#zoomLabel').textContent = Math.round(state.scale * 75) + '%';   // 100% = the page's real size on screen
   highlightCurrentThumb();
   buildTextLayer(doc, num, page);
+  buildAnnLayer(doc, num, page);
 }
 
 /* Selectable text: pdf.js lays the page's words over the picture as invisible text, so they can be dragged over and
@@ -1448,6 +1515,7 @@ function dropTextLayer() {
   textLayerFor = null;
   const old = $('#textLayer');
   if (old) old.remove();
+  annDropLayer();
   $('#noTextNote').hidden = true;
   $('#boxOcrBtn').hidden = true;
   endBoxMode();
@@ -1458,6 +1526,7 @@ function dropTextLayer() {
    at about 300 dpi, so it takes a few seconds even on an old PC. The recognizer stays loaded for a while for the next box. */
 function startBoxMode() {
   if (!state.pdfDoc || !window.electronAPI) return;
+  if (annBarOpen) { annBarOpen = false; syncAnnBar(); }
   if (!$('#ocrToggle').dataset.on && !boxEngine().ai) {
     askChoice(t('需要先安装文字识别'), t('框选识别用「文字识别」组件来认字，需要下载约 17 MB，只要装一次。'), [
       { label: t('安装'), value: 'install', primary: true }, { label: t('取消'), value: 'no', cancel: true },
@@ -1729,7 +1798,7 @@ async function buildTextLayer(doc, num, page) {
   let content;
   try { content = await page.getTextContent(); } catch { return; }
   if (textLayerFor !== mine || doc !== state.pdfDoc || num !== state.currentPage) return;
-  if (!content.items.some((it) => it.str && it.str.trim())) { $('#noTextNote').hidden = false; $('#boxOcrBtn').hidden = !window.electronAPI; return; }
+  if (!content.items.some((it) => it.str && it.str.trim())) { $('#noTextNote').hidden = false; $('#boxOcrBtn').hidden = !window.electronAPI; annHint(); return; }
   const div = document.createElement('div');
   div.className = 'text-layer';
   div.id = 'textLayer';
@@ -1785,17 +1854,35 @@ function restRot(all, done) {
 }
 const canRewrite = async (d) => !!(window.electronAPI && d.filePath && (d.doc.isImage ? /\.(jpe?g|png|bmp)$/i.test(d.filePath)
   : /\.pdf$/i.test(d.filePath) && !(await d.doc.getMetadata()).info.EncryptFilterName));
+// A turn: only the turns are written (批注 not saved yet stay as they are, for 保存).
 async function saveRotation(d) {
   if (d.savingRot) { d.rotAgain = true; return; }
   const turned = { ...(d.id === activeDocId ? state.pageRot : d.pageRot) };
   if (!Object.keys(turned).length || !(await canRewrite(d))) return;
+  await rewriteFile(d, turned, []);
+}
+// 保存 (Ctrl+S): the 批注 made since the last time, and only them (a turn not written yet follows on its own). true when
+// nothing is left unsaved.
+async function saveAnn(d = activeDoc()) {
+  if (!d) return true;
+  if (annEditor && annEditor.d === d) commitBoxEditor();
+  if (annNote && annNote.d === d) closeNotePop(true);
+  while (d.savingRot) await new Promise((res) => setTimeout(res, 50));
+  const ops = (d.annOps || []).filter((o) => !o.taken);
+  if (!ops.length) return true;
+  if (!(await annAllowed(d))) return false;
+  return rewriteFile(d, {}, ops);
+}
+// One rewrite of the file at a time (d.savingRot): turns, or 批注 (applyAnnots). true when written.
+async function rewriteFile(d, turned, ops) {
   d.savingRot = true;
-  $('#rotNote').hidden = true;
+  ops.forEach((o) => { o.taken = true; });
+  if (!ops.length) $('#rotNote').hidden = true;
   try {
     let bytes;
     if (d.doc.isImage) {
       bytes = await turnedPicture(d.doc, d.filePath, turned[1] || 0);
-      if (!bytes) return;                             // one this can't write (a picture with see-through parts as BMP…)
+      if (!bytes) return false;                       // one this can't write (a picture with see-through parts as BMP…)
     } else {
       await ensureLibs();
       const pdf = await PDFDocument.load(await d.doc.getData());
@@ -1803,17 +1890,46 @@ async function saveRotation(d) {
         const pg = pdf.getPage(+n - 1);
         pg.setRotation(degrees((pg.getRotation().angle + deg) % 360));
       }
+      await applyAnnots(pdf, ops);
       bytes = await pdf.save();
     }
     const r = await window.electronAPI.replaceFile(d.filePath, bytes);
     if (r.error) throw new Error(r.error);
-    await reloadDocFile(d.filePath, bytes, turned);   // the tab shows the file as it now is, turned
+    d.annOps = (d.annOps || []).filter((o) => !ops.includes(o));
+    ops.forEach((o) => { o.saved = true; });         // Ctrl+Z now undoes them in the file (annUndo)
+    await reloadDocFile(d.filePath, bytes, turned);   // the tab shows the file as it now is
+    return true;
   } catch (err) {
-    if (docs.includes(d) && d.id === activeDocId) { $('#rotNote').textContent = t('旋转没有保存进文件：') + errorText(err); $('#rotNote').hidden = false; }
+    ops.forEach((o) => { o.taken = false; });         // still drawn over the page, for the next 保存
+    if (ops.length) showMessage(t('批注没有保存'), errorText(err));
+    else if (docs.includes(d) && d.id === activeDocId) { $('#rotNote').textContent = t('旋转没有保存进文件：') + errorText(err); $('#rotNote').hidden = false; }
+    return false;
   } finally {
     d.savingRot = false;
+    if (docs.includes(d)) { syncSaveBtn(); renderTabs(); }
     if (d.rotAgain) { d.rotAgain = false; saveRotation(d); }
   }
+}
+$('#saveBtn').addEventListener('click', () => saveAnn());
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return;
+  e.preventDefault();                                 // (never the page's own "save as")
+  if (state.mode === 'view' && hasUnsaved(activeDoc()) && $('#askDlg').hidden) saveAnn();
+});
+// Before the 批注 not yet saved would be lost (closing a tab, the program, updating): 保存, 不保存 or 取消. true: go on.
+async function askUnsaved(list) {
+  if (annEditor) commitBoxEditor();
+  if (annNote) closeNotePop(true);
+  list = list.filter(hasUnsaved);
+  if (!list.length) return true;
+  const text = list.length === 1 ? t('「{name}」的批注还没有保存。', { name: list[0].fileName }) : t('{n} 个文档的批注还没有保存。', { n: list.length });
+  const a = await askChoice(t('保存批注吗？'), text, [
+    { label: t('保存'), value: 'save', primary: true }, { label: t('不保存'), value: 'drop' }, { label: t('取消'), value: 'cancel', cancel: true },
+  ]);
+  if (a === 'drop') return true;
+  if (a !== 'save') return false;
+  for (const d of list) if (!(await saveAnn(d))) return false;
+  return true;
 }
 // A picture's file turned clockwise by deg: a JPG keeps its compressed image and only its Exif orientation changes (as
 // cameras and phones do; Windows and this program show it turned), so a photo loses nothing however often it turns.
@@ -1934,7 +2050,9 @@ async function deletePage(num) {
   if (d.rotTimer) { clearTimeout(d.rotTimer); d.rotTimer = null; }
   while (d.savingRot) await new Promise((res) => setTimeout(res, 50));
   await saveRotation(d);                              // a turn not saved yet goes into the file first
+  while (d.savingRot) await new Promise((res) => setTimeout(res, 50));
   $('#rotNote').hidden = true;
+  d.savingRot = true;
   try {
     await ensureLibs();
     const pdf = await PDFDocument.load(await d.doc.getData());
@@ -1947,9 +2065,20 @@ async function deletePage(num) {
     for (const [n, deg] of Object.entries(live || {})) if (+n !== num) moved[+n > num ? +n - 1 : n] = deg;
     if (d.id === activeDocId) state.pageRot = moved; else d.pageRot = moved;
     if (d.id === activeDocId && state.currentPage > num) state.currentPage -= 1;
+    // 批注 not saved yet: those on that page go with it, those after it move up one page
+    d.annOps = (d.annOps || []).filter((o) => o.page !== num);
+    const all = new Set([...d.annOps, ...(d.annSteps || []).map((o) => (o.kind === 'drop' ? o.op : o))]);
+    for (const o of all) {
+      if (o.page > num) o.page -= 1;
+      if (o.at !== undefined && o.at >= num - 1) o.at = o.at === num - 1 ? -1 : o.at - 1;   // a deleted one's page
+      if (o.look) o.look.page = o.look.page === num ? 0 : o.look.page - (o.look.page > num ? 1 : 0);
+    }
     await reloadDocFile(d.filePath, bytes);
   } catch (err) {
     showMessage(t('没有删除'), errorText(err));
+  } finally {
+    d.savingRot = false;
+    if (docs.includes(d)) { syncSaveBtn(); renderTabs(); }
   }
 }
 $('#rotL').addEventListener('click', () => rotateView(-90));
@@ -1962,6 +2091,7 @@ const ZOOM_NOTCH = 100 * Math.log(1.2);   // the wheel deltaY of one 1.2× step
 let zoomTimer = null;
 function zoomBy(factor, x, y) {
   if (!state.pdfDoc) return;
+  commitBoxEditor();                                // the text box is sized for this zoom
   const scale = Math.min(Math.max(state.scale * factor, 0.2), MAX_SCALE);
   const k = scale / state.scale;
   if (k === 1) return;
@@ -3547,6 +3677,14 @@ function currentPrintSource() {
   for (let i = 1; i <= state.numPages; i++) pages.push({ doc: state.pdfDoc, num: i, rot: state.pageRot[i] || 0 });
   return { name: state.fileName, merge: false, pages, current: state.currentPage };
 }
+// Printing prints the file: 批注 not saved yet are saved first, or left out.
+async function printUnsaved(opts) {
+  const a = await askChoice(t('批注还没有保存'), t('打印的是文件里的内容。先保存批注，再打印吗？'), [
+    { label: t('保存并打印'), value: 'save', primary: true }, { label: t('不保存，直接打印'), value: 'print' }, { label: t('取消'), value: 'cancel', cancel: true },
+  ]);
+  if (a === 'cancel' || !a || (a === 'save' && !(await saveAnn()))) return;
+  openPrintDialog({ ...opts, asked: true });
+}
 function updatePrintBtn() {
   $('#printBtn').disabled = state.mode === 'merge' ? !org.pages.length : !state.pdfDoc;
 }
@@ -3554,6 +3692,7 @@ function updatePrintBtn() {
 function openPrintDialog(opts) {
   opts = opts && !(opts instanceof Event) ? opts : {};
   if (printBusy) return;
+  if (!opts.job && !opts.asked && state.mode !== 'merge' && hasUnsaved(activeDoc())) { printUnsaved(opts); return; }
   printJob = opts.job || currentPrintSource();
   if (!printJob) return;
   const n = printJob.pages.length;
@@ -3598,10 +3737,13 @@ function selectedPrintPages() {
   return [...set].sort((a, b) => a - b).map(i => all[i - 1]);
 }
 
+// Pages are printed at 600 dpi: small print and scans come out as sharp as the printer can put them (a page larger
+// than 8000 pixels a side is drawn a little coarser, to stay within what an older PC can hold).
+const PRINT_DPI = 600;
 async function runPrint() {
   const list = selectedPrintPages();
   if (!list.length) { $('#pdProgress').textContent = t('请输入有效的页码，例如 1-3,5'); return; }
-  const dpi = parseInt($('#pdQuality').value, 10);
+  const dpi = PRINT_DPI;
   const autoRotate = $('#pdAutoRot').checked;
   const area = $('#printArea');
   const urls = [];
@@ -3682,7 +3824,6 @@ async function printFiles(files) {
     if (pages.length) {
       const n = docsToPrint.length;
       openPrintDialog({ job: { name: t('合并打印 {n} 个文件', { n }), merge: false, pages, current: 1 } });
-      $('#pdQuality').value = '200';
       $('#pdAutoRot').checked = true;
       await runPrint();
     }
@@ -3753,7 +3894,7 @@ function tidy(items) {
   while (out[out.length - 1] === '-') out.pop();
   return out;
 }
-function viewerMenu(num, onThumb) {
+function viewerMenu(num, onThumb, e) {
   if (isSelectScreen(state.mode)) {
     const sel = state.selected.has(num);
     return tidy([
@@ -3766,7 +3907,19 @@ function viewerMenu(num, onThumb) {
     ]);
   }
   const text = onThumb ? '' : selectedPageText();
+  const ann = !onThumb && state.mode === 'view' && annAt(e);
   return tidy([
+    ann && { label: t('删除这个批注'), danger: true, run: async () => {
+      const d = activeDoc();
+      if (!d) return;
+      if (ann.pending) {                            // not in the file yet: gone, and Ctrl+Z brings it back
+        d.annOps = d.annOps.filter((o) => o !== ann.pending);
+        d.annSteps.push({ kind: 'drop', op: ann.pending });
+        annChanged(d, false);
+      }
+      else if (await annAllowed(d)) queueAnn({ kind: 'del', ref: ann.id }, d);
+    } },
+    ann && '-',
     text && { label: t('复制'), key: 'Ctrl+C', run: () => copyText(text) },
     !onThumb && state.mode === 'view' && window.electronAPI && { label: t('框选识别文字'), run: () => startBoxMode() },
     !onThumb && '-',
@@ -3842,12 +3995,12 @@ function tabMenu(d) {
     { label: t('全部关闭'), run: () => closeDocs([...docs]) },
   ]);
 }
-function menuFor(target) {
+function menuFor(target, e) {
   const tab = target.closest('.doc-tab') && tabDoc(target);
   if (tab) return tabMenu(tab);
   const thumb = target.closest('.thumb');
   if (thumb && state.pdfDoc) return viewerMenu(+thumb.dataset.page, true);
-  if (target.closest('#pageWrap') && state.pdfDoc) return viewerMenu(state.currentPage, false);
+  if (target.closest('#pageWrap') && state.pdfDoc) return viewerMenu(state.currentPage, false, e);
   const tile = target.closest('#orgGrid .ptile');
   if (tile) return organizerMenu(tile);
   const row = target.closest('.org-doc');
@@ -3856,7 +4009,7 @@ function menuFor(target) {
 }
 document.addEventListener('contextmenu', (e) => {
   if (e.target.closest('input, textarea, select')) return;
-  const items = menuFor(e.target);
+  const items = menuFor(e.target, e);
   if (!items || !items.length) return;
   e.preventDefault();
   openCtx(e.clientX, e.clientY, items);
@@ -3946,6 +4099,651 @@ async function handleLaunch({ action, files }) {
     if (action === 'print') openPrintDialog();
   }
 }
+/* ---------------- 批注 (annotations) ---------------- */
+// 查看's 批注 bar, as in WPS: 高亮文本 (words selected on the page are highlighted), 区域高亮 (a box dragged over the page),
+// 随意画 (drawn with the mouse), 文字批注 (a note: an icon on the page whose words show when it is clicked) and 文本框 (words
+// written on the page). They are real PDF annotations, so other programs (WPS, Acrobat, browsers) show, print and edit
+// them too. They go into the file only when 保存 (Ctrl+S) is pressed: a mark made by mistake never reaches the file. Until
+// then they are drawn over the page (a deleted one is hidden), the tab shows a dot, and closing the tab or the program
+// asks first. Turns (向左 / 向右旋转) are saved on their own as before; the two never write each other's changes.
+// Right-click one to delete it; Ctrl+Z takes back the last change. The tools sit under 查看 in the left column; another
+// screen or 框选识别文字 folds them away. A PDF with a password (rewriting it would drop the password) and a document not
+// on this computer can't take them; a picture has no 批注.
+const ANN_COLORS = [['红色', '#e53935'], ['橙色', '#fb8c00'], ['黄色', '#fdd835'], ['绿色', '#43a047'], ['青色', '#00acc1'], ['蓝色', '#1e88e5'], ['紫色', '#8e24aa']];
+const ANN_DEFAULT = { hl: ['#fdd835', 0.5], area: ['#fdd835', 0.5], ink: ['#e53935', 1], box: ['#e53935', 1] };   // colour, opacity
+// 大小: the pen's thickness and the text's size, in points
+const ANN_SIZE = { ink: { key: 'inkWidth', min: 1, max: 20, def: 2 }, box: { key: 'boxSize', min: 8, max: 72, def: 16 } };
+const ANN_DRAW = ['area', 'ink', 'note', 'box'];  // the tools that draw on the page (高亮文本 selects words instead)
+const ANN_FONT = '"Microsoft YaHei UI", "Microsoft YaHei", "Leelawadee UI", "Segoe UI", sans-serif';
+const NOTE_PT = 20;                                // a note's icon: 20 pt square
+// (var: the page's title and toolbars are set up before this part of the script has run)
+var annBarOpen = false;
+var annTool = null;            // 'hl' 'area' 'ink' 'note' 'box', or null
+var annView = null;            // the page shown: { doc, num, page, vp } (vp: pdf.js viewport in CSS pixels)
+var annList = [];              // that page's annotations as pdf.js reads them (right-click, notes)
+var annEditor = null;          // a 文本框 being written: { d, num, vp, x, y, w, size, color, el }
+var annNote = null;            // the note window: { d, num, cm?, ref?, editing }
+var annSeq = 0;
+var annPrefCache = null;
+function annPref(key, fallback) {
+  if (!annPrefCache) { try { annPrefCache = JSON.parse(localGet('annPref') || '{}'); } catch { annPrefCache = {}; } }
+  return annPrefCache[key] !== undefined ? annPrefCache[key] : fallback;
+}
+function setAnnPref(key, value) { annPref(key); annPrefCache[key] = value; localSet('annPref', JSON.stringify(annPrefCache)); }
+function annColor(tool) {
+  const c = annPref(tool + 'Color', '');
+  return ANN_COLORS.some((x) => x[1] === c) ? c : ANN_DEFAULT[tool][0];   // (one of the old palette: the default)
+}
+const annOpacity = (tool) => annPref(tool + 'Opacity', ANN_DEFAULT[tool][1]);
+const annSize = (tool) => annPref(ANN_SIZE[tool].key, ANN_SIZE[tool].def);
+function hasUnsaved(d) { return !!(d && (d.annOps || []).length); }   // (a declaration: the title bar asks early)
+const hexRgb = (h) => [1, 3, 5].map((i) => +(parseInt(h.slice(i, i + 2), 16) / 255).toFixed(3));
+const refText = (ref) => (ref.generationNumber ? `${ref.objectNumber}R${ref.generationNumber}` : `${ref.objectNumber}R`);
+
+// 批注 and its tools, under 查看: for a PDF; the tools only while 查看 is shown.
+function syncAnnBar() {
+  const can = !!(window.electronAPI && state.pdfDoc && !state.pdfDoc.isImage);
+  if (!can || state.mode !== 'view') annBarOpen = false;
+  $('#annBtn').hidden = !can;
+  $('#annBtn').classList.toggle('primary', annBarOpen);
+  $('#annBar').hidden = !annBarOpen;
+  if (annBarOpen) annSwatches();
+  if (!annBarOpen) { if (annTool) setAnnTool(null); $('#annPop').hidden = true; }
+  syncSaveBtn();
+}
+function setAnnTool(tool) {
+  annTool = tool;
+  if (tool) { endBoxMode(); setAnnPref('tool', tool); }
+  document.querySelectorAll('#annBar .ann-btn').forEach((b) => b.classList.toggle('on', b.dataset.tool === tool));
+  const layer = $('#annLayer');
+  if (layer) layer.classList.toggle('drawing', ANN_DRAW.includes(tool));
+  $('#stage').classList.toggle('annotating', !!tool);
+  annCursor();
+  annHint();
+}
+// The pointer while a tool is picked: a pencil, its tip in the tool's colour; its tip is the point that draws.
+function annCursor() {
+  if (!annTool) return;
+  const c = annTool === 'note' ? '#fbd140' : annColor(annTool);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1d1d1d" stroke-width="1.4" stroke-linejoin="round">' +
+    '<path d="M2.5 21.5l1.3-5.6L16.2 3.5a2 2 0 0 1 2.8 0l1.5 1.5a2 2 0 0 1 0 2.8L8.1 20.2z" fill="#fff"/>' +
+    `<path d="M2.5 21.5l1.3-5.6 4.3 4.3z" fill="${c}"/><path d="M14.3 5.4l4.3 4.3"/></svg>`;
+  $('#stage').style.setProperty('--ann-cursor', `url("data:image/svg+xml,${encodeURIComponent(svg)}") 3 21`);
+}
+function annHint() {
+  const noWords = annTool === 'hl' && state.mode === 'view' && !$('#noTextNote').hidden;   // a scanned page
+  $('#annHint').hidden = !noWords;
+  if (noWords) $('#annHint').textContent = t('这一页没有可以选的文字，用「区域高亮」框住要高亮的地方。');
+}
+function annSwatches() {
+  document.querySelectorAll('#annBar .ann-btn').forEach((b) => {
+    const sw = b.querySelector('.ann-sw');
+    if (sw) { sw.style.background = annColor(b.dataset.tool); sw.style.opacity = Math.max(0.35, annOpacity(b.dataset.tool)); }
+  });
+}
+async function annAllowed(d) {
+  if (await canRewrite(d)) return true;
+  showMessage(t('不能加批注'), window.electronAPI && d.filePath ? t('有密码的 PDF 不能在这里加批注（保存时会去掉它的密码）。')
+    : t('这个文档不是这台电脑上的文件，不能加批注。'));
+  return false;
+}
+// 批注 opens the tools with the last tool used picked (随意画 the first time), or folds them away again; from another
+// screen it goes to 查看.
+$('#annBtn').addEventListener('click', async () => {
+  if (annBarOpen && state.mode === 'view') { annBarOpen = false; syncAnnBar(); return; }
+  const d = activeDoc();
+  if (!d || !(await annAllowed(d))) return;
+  if (state.mode !== 'view') await setMode('view');
+  endBoxMode();
+  annBarOpen = true;
+  syncAnnBar();
+  setAnnTool(annPref('tool', 'ink'));
+});
+$('#annBar').addEventListener('click', async (e) => {
+  const more = e.target.closest('.ann-more');
+  if (more) { openAnnPop(more); return; }
+  const b = e.target.closest('.ann-btn');
+  if (!b) return;
+  const tool = b.dataset.tool;
+  if (annTool === tool) { setAnnTool(null); return; }
+  const d = activeDoc();
+  if (!d || !(await annAllowed(d))) return;
+  $('#app').classList.remove('nav-open');           // a narrow window: the menu makes way for the page
+  if (tool === 'hl' && selectedPageText()) { highlightSelection(); return; }   // words already selected: at once
+  setAnnTool(tool);
+});
+
+// The small window beside ▾: the seven colours of the rainbow, 大小 (the pen's thickness, the text's size) and 透明度
+// (0% solid). It stays open while they are changed; a click elsewhere or Esc closes it.
+function openAnnPop(btn) {
+  const tool = btn.dataset.tool, pop = $('#annPop');
+  if (!pop.hidden && pop.dataset.tool === tool) { pop.hidden = true; return; }
+  pop.dataset.tool = tool;
+  const cur = annColor(tool), sz = ANN_SIZE[tool], clear = Math.round((1 - annOpacity(tool)) * 100);
+  let html = `<div class="ann-pop-row">${ANN_COLORS.map(([name, hex]) =>
+    `<button class="ann-color${hex === cur ? ' on' : ''}" data-color="${hex}" title="${t(name)}" aria-label="${t(name)}" style="background:${hex}"></button>`).join('')}</div>`;
+  if (sz) html += `<div class="ann-pop-row"><label for="annSize">${t('大小')}</label><input type="range" id="annSize" min="${sz.min}" max="${sz.max}" step="1" value="${annSize(tool)}"><output id="annSizeOut">${annSize(tool)}</output></div>`;
+  html += `<div class="ann-pop-row"><label for="annClear">${t('透明度')}</label><input type="range" id="annClear" min="0" max="90" step="5" value="${clear}"><output id="annClearOut">${clear}%</output></div>`;
+  pop.innerHTML = html;
+  pop.hidden = false;
+  const r = btn.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(r.right + 6, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+  pop.style.top = Math.max(8, Math.min(r.top - 8, window.innerHeight - pop.offsetHeight - 8)) + 'px';
+}
+function annPicked(tool) {
+  annSwatches();
+  annCursor();
+  if (annTool !== tool) $('#annBar').querySelector(`.ann-btn[data-tool="${tool}"]`).click();   // changing a tool picks it
+}
+$('#annPop').addEventListener('click', (e) => {
+  const tool = $('#annPop').dataset.tool, b = e.target.closest('.ann-color');
+  if (!b) return;
+  setAnnPref(tool + 'Color', b.dataset.color);
+  $('#annPop').querySelectorAll('.ann-color').forEach((x) => x.classList.toggle('on', x === b));
+  annPicked(tool);
+});
+$('#annPop').addEventListener('input', (e) => {
+  const tool = $('#annPop').dataset.tool, v = +e.target.value;
+  if (e.target.id === 'annSize') { setAnnPref(ANN_SIZE[tool].key, v); $('#annSizeOut').textContent = v; }
+  if (e.target.id === 'annClear') { setAnnPref(tool + 'Opacity', +(1 - v / 100).toFixed(2)); $('#annClearOut').textContent = v + '%'; }
+  annSwatches();
+});
+$('#annPop').addEventListener('change', () => annPicked($('#annPop').dataset.tool));
+document.addEventListener('mousedown', (e) => {
+  if (!$('#annPop').hidden && !e.target.closest('#annPop, .ann-more')) $('#annPop').hidden = true;
+  // (a click on the page with 文字批注 opens a new note, which first keeps this one)
+  if (annNote && !e.target.closest('#annNotePop, .ann-hot') && !(annTool === 'note' && e.target.closest('#annLayer'))) closeNotePop(true);
+}, true);
+
+// The layer over the page: the marks not yet in the file, the notes' click areas, and the drawing tools.
+function annDropLayer() {
+  const layer = $('#annLayer');
+  if (layer) layer.remove();
+}
+function buildAnnLayer(doc, num, page) {
+  annDropLayer();
+  annView = null;
+  annList = [];
+  if (state.mode !== 'view' || doc.isImage) { annHint(); return; }
+  const vp = page.getViewport({ scale: state.scale, rotation: viewRotation(page) });
+  annView = { doc, num, page, vp };
+  const layer = document.createElement('div');
+  layer.className = 'ann-layer' + (ANN_DRAW.includes(annTool) ? ' drawing' : '');
+  layer.id = 'annLayer';
+  layer.innerHTML = `<svg viewBox="0 0 ${vp.width} ${vp.height}" preserveAspectRatio="none"><g class="ann-pend"></g><g class="ann-live"></g></svg>`;
+  $('#pageWrap').appendChild(layer);
+  layer.addEventListener('pointerdown', annPointerDown);
+  drawPending();
+  annHint();
+  page.getAnnotations().then((list) => {
+    if (!layer.isConnected) return;
+    const d = activeDoc(), ops = (d && d.doc === doc && d.annOps) || [];
+    const gone = new Set(ops.filter((o) => o.kind === 'del').map((o) => o.ref));
+    annList = list.filter((a) => a.rect && !['Link', 'Widget', 'Popup'].includes(a.subtype) && !gone.has(a.id));
+    for (const a of annList) {
+      if (a.subtype !== 'Text') continue;
+      const edit = ops.filter((o) => o.kind === 'edit' && o.ref === a.id).pop();   // changed, not saved yet
+      const [x0, y0, x1, y1] = vp.convertToViewportRectangle(a.rect);
+      const hot = document.createElement('div');
+      hot.className = 'ann-hot';
+      hot.title = edit ? edit.text : (a.contentsObj && a.contentsObj.str) || '';
+      Object.assign(hot.style, { left: Math.min(x0, x1) / vp.width * 100 + '%', top: Math.min(y0, y1) / vp.height * 100 + '%',
+        width: Math.abs(x1 - x0) / vp.width * 100 + '%', height: Math.abs(y1 - y0) / vp.height * 100 + '%' });
+      hot.addEventListener('pointerdown', (e) => e.stopPropagation());
+      hot.addEventListener('click', (e) => { e.stopPropagation(); openNotePop({ ref: a.id, text: hot.title }, hot.getBoundingClientRect()); });
+      layer.appendChild(hot);
+    }
+  }).catch(() => {});
+}
+// What is drawn but not yet in the file
+function drawPending() {
+  const layer = $('#annLayer'), d = activeDoc();
+  if (!layer || !annView || !d) return;
+  const { vp, num } = annView;
+  const P = (x, y) => vp.convertToViewportPoint(x, y).map((n) => n.toFixed(1)).join(',');
+  let out = '';
+  for (const op of d.annOps || []) {
+    if (op.kind === 'restore' && op.look && op.look.page === num) {
+      const [a, b, c] = [op.look.tl, op.look.tr, op.look.bl].map(([x, y]) => vp.convertToViewportPoint(x, y));
+      out += `<image href="${op.look.src}" width="1" height="1" preserveAspectRatio="none" transform="matrix(${b[0] - a[0]} ${b[1] - a[1]} ${c[0] - a[0]} ${c[1] - a[1]} ${a[0]} ${a[1]})"/>`;
+      continue;
+    }
+    if (op.kind !== 'add' || op.page !== num) continue;
+    if (op.type === 'hl' || op.type === 'area') {
+      for (const q of op.quads) out += `<polygon class="ann-hl" fill="${op.color}" opacity="${op.opacity}" points="${P(q[0], q[1])} ${P(q[2], q[3])} ${P(q[6], q[7])} ${P(q[4], q[5])}"/>`;
+    } else if (op.type === 'ink') {
+      const pts = [];
+      for (let i = 0; i < op.points.length; i += 2) pts.push(P(op.points[i], op.points[i + 1]));
+      out += `<polyline fill="none" stroke="${op.color}" opacity="${op.opacity}" stroke-width="${op.width * vp.scale}" stroke-linecap="round" stroke-linejoin="round" points="${pts.join(' ')}"/>`;
+    } else {
+      const c = cmCorners(op.cm);              // bottom-left, bottom-right, top-left, top-right
+      const box = `${P(c[0], c[1])} ${P(c[2], c[3])} ${P(c[6], c[7])} ${P(c[4], c[5])}`;
+      if (op.type === 'note') out += `<polygon fill="#fbd140" stroke="#735400" stroke-width="1" points="${box}"/>`;
+      else {
+        const [x, y] = vp.convertToViewportPoint(c[4], c[5]), fs = op.size * vp.scale, pad = op.size * 0.15 * vp.scale;
+        out += `<g opacity="${op.opacity}">` + op.lines.map((line, i) => `<text x="${x + pad}" y="${y + pad + (i + 0.5) * fs * 1.3}" dominant-baseline="middle" font-size="${fs}" fill="${op.color}" style="font-family:${escapeHtml(ANN_FONT)}">${escapeHtml(line)}</text>`).join('') + '</g>';
+      }
+    }
+  }
+  layer.querySelector('.ann-pend').innerHTML = out;
+}
+const cmCorners = (m) => [m[4], m[5], m[0] + m[4], m[1] + m[5], m[2] + m[4], m[3] + m[5], m[0] + m[2] + m[4], m[1] + m[3] + m[5]];
+// The unit square on the page whose corners are these points as shown (top-left, top-right, bottom-left, in CSS pixels):
+// a note's icon and a text box stand upright on the screen whichever way the page is turned.
+function screenSquare(vp, tl, tr, bl) {
+  const [a, b, c] = [tl, tr, bl].map(([x, y]) => vp.convertToPdfPoint(x, y));
+  const br = [b[0] + c[0] - a[0], b[1] + c[1] - a[1]];
+  return [br[0] - c[0], br[1] - c[1], a[0] - c[0], a[1] - c[1], c[0], c[1]];
+}
+// A change made here: waits for 保存 (d.annOps) and is a step Ctrl+Z takes back (d.annSteps); undo: a change Ctrl+Z made.
+function queueAnn(op, d = activeDoc(), undo = false) {
+  if (!d) return;
+  op.uid = ++annSeq;
+  if (op.kind === 'del' && !op.look) op.look = annLook(op.ref);
+  (d.annOps || (d.annOps = [])).push(op);
+  if (!undo) (d.annSteps || (d.annSteps = [])).push(op);
+  annChanged(d, op.kind !== 'add');
+}
+// A deleted annotation as it looked on the page (a picture of that part of it, and where it was): drawn there again
+// when Ctrl+Z puts it back after it was saved, until the next 保存 writes it back in.
+function annLook(ref) {
+  const a = annView && annList.find((x) => x.id === ref), c = $('#pageCanvas');
+  if (!a || !c.width) return null;
+  const { vp, num } = annView, k = c.width / vp.width;
+  const [x0, y0, x1, y1] = vp.convertToViewportRectangle(a.rect);
+  const l = Math.max(0, Math.min(x0, x1) - 2), tp = Math.max(0, Math.min(y0, y1) - 2);
+  const w = Math.min(vp.width - l, Math.abs(x1 - x0) + 4), h = Math.min(vp.height - tp, Math.abs(y1 - y0) + 4);
+  if (w < 1 || h < 1) return null;
+  const out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round(w * k));
+  out.height = Math.max(1, Math.round(h * k));
+  out.getContext('2d').drawImage(c, l * k, tp * k, w * k, h * k, 0, 0, out.width, out.height);
+  const src = out.toDataURL('image/png');
+  out.width = out.height = 0;
+  return { src, page: num, tl: vp.convertToPdfPoint(l, tp), tr: vp.convertToPdfPoint(l + w, tp), bl: vp.convertToPdfPoint(l, tp + h) };
+}
+// After a change not yet saved: drawn, 保存 and the tab's dot follow; a deleted or changed one draws the page again.
+function annChanged(d, redraw) {
+  drawPending();
+  syncSaveBtn();
+  renderTabs();
+  if (redraw && d.id === activeDocId && state.mode === 'view') renderMainPage(state.currentPage, false, { keep: true });
+}
+// 保存 in the top bar (in 查看, for a PDF that can take 批注): there is something to save. The main process is told,
+// so that closing the window asks first.
+function syncSaveBtn() {
+  const d = activeDoc();
+  $('#saveBtn').hidden = !(window.electronAPI && d && !d.doc.isImage && state.mode === 'view');
+  $('#saveBtn').disabled = !hasUnsaved(d);
+  const any = docs.some(hasUnsaved);
+  if (window.electronAPI && any !== syncSaveBtn.told) { syncSaveBtn.told = any; window.electronAPI.setUnsaved(any); }
+}
+// What pdf.js is to leave out when it draws a page: the annotations deleted but not saved yet.
+function annRenderOpts(doc) {
+  const d = docs.find((x) => x.doc === doc);
+  const gone = d ? (d.annOps || []).filter((o) => o.kind === 'del').map((o) => o.ref) : [];
+  if (!gone.length && !doc.annHidden) return {};
+  for (const ref of doc.annHidden || []) if (!gone.includes(ref)) doc.annotationStorage.setValue(ref, { noView: false });
+  for (const ref of gone) doc.annotationStorage.setValue(ref, { noView: true });
+  doc.annHidden = gone;
+  return { annotationMode: pdfjsLib.AnnotationMode.ENABLE_STORAGE };
+}
+
+function annPointerDown(e) {
+  if (e.button !== 0 || !ANN_DRAW.includes(annTool) || !annView) return;
+  e.preventDefault();
+  e.stopPropagation();                              // not the hand tool
+  if (annEditor) { commitBoxEditor(); return; }     // a click away from the text box finishes it
+  const layer = e.currentTarget, { vp, num } = annView, tool = annTool;
+  const at = (ev) => { const r = layer.getBoundingClientRect(); return [Math.min(Math.max(ev.clientX - r.left, 0), r.width) * vp.width / r.width, Math.min(Math.max(ev.clientY - r.top, 0), r.height) * vp.height / r.height]; };
+  const start = at(e);
+  if (tool === 'note') {
+    const s = NOTE_PT * vp.scale, [x, y] = start;
+    openNotePop({ cm: screenSquare(vp, [x, y], [x + s, y], [x, y + s]), num }, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY });
+    return;
+  }
+  layer.setPointerCapture(e.pointerId);
+  const live = layer.querySelector('.ann-live');
+  const pts = [start];
+  const move = (ev) => {
+    const p = at(ev);
+    if (tool === 'ink') {
+      const q = pts[pts.length - 1];
+      if (Math.hypot(p[0] - q[0], p[1] - q[1]) < 1.5) return;
+      pts.push(p);
+      live.innerHTML = `<polyline fill="none" stroke="${annColor('ink')}" opacity="${annOpacity('ink')}" stroke-width="${annSize('ink') * vp.scale}" stroke-linecap="round" stroke-linejoin="round" points="${pts.map((v) => v.join(',')).join(' ')}"/>`;
+    } else {
+      pts[1] = p;
+      const [x0, y0] = start;
+      const box = `x="${Math.min(x0, p[0])}" y="${Math.min(y0, p[1])}" width="${Math.abs(p[0] - x0)}" height="${Math.abs(p[1] - y0)}"`;
+      live.innerHTML = tool === 'area' ? `<rect class="ann-hl" fill="${annColor('area')}" opacity="${annOpacity('area')}" ${box}/>` : `<rect class="ann-drag" ${box}/>`;
+    }
+  };
+  const up = (ev) => {
+    layer.removeEventListener('pointermove', move);
+    layer.removeEventListener('pointerup', up);
+    layer.removeEventListener('pointercancel', up);
+    live.innerHTML = '';
+    if (ev.type === 'pointercancel') return;
+    const P = (x, y) => vp.convertToPdfPoint(x, y);
+    if (tool === 'ink') {
+      if (pts.length === 1) pts.push([start[0] + 0.5, start[1] + 0.5]);   // a click: a dot
+      queueAnn({ kind: 'add', type: 'ink', page: num, color: annColor('ink'), opacity: annOpacity('ink'), width: annSize('ink'), points: pts.flatMap(([x, y]) => P(x, y)) });
+      return;
+    }
+    const end = pts[1] || start;
+    const l = Math.min(start[0], end[0]), r = Math.max(start[0], end[0]), tp = Math.min(start[1], end[1]), b = Math.max(start[1], end[1]);
+    if (tool === 'area') {
+      if (r - l < 4 || b - tp < 4) return;
+      queueAnn({ kind: 'add', type: 'area', page: num, color: annColor('area'), opacity: annOpacity('area'), quads: [[...P(l, tp), ...P(r, tp), ...P(l, b), ...P(r, b)]] });
+    } else {                                        // 文本框: dragged to a width, or a click for a box 200 pt wide
+      const wide = r - l >= 24;
+      openBoxEditor(wide ? l : start[0], wide ? tp : start[1], wide ? r - l : Math.min(200 * vp.scale, vp.width - start[0]));
+    }
+  };
+  layer.addEventListener('pointermove', move);
+  layer.addEventListener('pointerup', up);
+  layer.addEventListener('pointercancel', up);
+}
+
+// 高亮文本: the selected words, a box per line
+function highlightSelection() {
+  const sel = getSelection();
+  if (!annView || !sel.rangeCount || !$('#textLayer')) return;
+  const c = $('#pageCanvas').getBoundingClientRect(), { vp, num } = annView;
+  const P = (x, y) => vp.convertToPdfPoint((x - c.left) * vp.width / c.width, (y - c.top) * vp.height / c.height);
+  const lines = [];
+  for (const r of sel.getRangeAt(0).getClientRects()) {
+    if (r.width < 0.5 || r.height < 0.5) continue;
+    const l = Math.max(r.left, c.left), rt = Math.min(r.right, c.right), tp = Math.max(r.top, c.top), b = Math.min(r.bottom, c.bottom);
+    if (rt <= l || b <= tp) continue;
+    const h = b - tp;
+    const same = lines.find((o) => Math.abs(o.t - tp) < h * 0.5 && Math.abs(o.b - b) < h * 0.5 && l <= o.r + h && rt >= o.l - h);
+    if (same) Object.assign(same, { l: Math.min(same.l, l), r: Math.max(same.r, rt), t: Math.min(same.t, tp), b: Math.max(same.b, b) });
+    else lines.push({ l, r: rt, t: tp, b });
+  }
+  sel.removeAllRanges();
+  if (!lines.length) return;
+  queueAnn({ kind: 'add', type: 'hl', page: num, color: annColor('hl'), opacity: annOpacity('hl'),
+    quads: lines.map((o) => [...P(o.l, o.t), ...P(o.r, o.t), ...P(o.l, o.b), ...P(o.r, o.b)]) });
+}
+document.addEventListener('mouseup', (e) => {
+  if (annTool !== 'hl' || state.mode !== 'view' || !e.target.closest || !e.target.closest('#pageWrap')) return;
+  setTimeout(() => { if (annTool === 'hl' && selectedPageText()) highlightSelection(); }, 0);
+});
+
+// 文本框: written in place; it goes into the file when the writing is done (a click elsewhere, Ctrl+Enter)
+function openBoxEditor(x, y, w) {
+  commitBoxEditor();
+  const { vp, num } = annView, size = annSize('box'), color = annColor('box'), opacity = annOpacity('box');
+  const ta = document.createElement('textarea');
+  ta.className = 'ann-edit';
+  ta.id = 'annBoxEdit';
+  ta.placeholder = t('输入文字');
+  Object.assign(ta.style, { left: x / vp.width * 100 + '%', top: y / vp.height * 100 + '%', width: w / vp.width * 100 + '%',
+    fontSize: size * vp.scale + 'px', padding: size * 0.15 * vp.scale + 'px', color, fontFamily: ANN_FONT, opacity: Math.max(0.3, opacity) });
+  $('#pageWrap').appendChild(ta);
+  const fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+  fit();
+  ta.addEventListener('input', fit);
+  ta.addEventListener('blur', () => commitBoxEditor());
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commitBoxEditor(true); }
+    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); commitBoxEditor(); }
+  });
+  annEditor = { d: activeDoc(), num, vp, x, y, w, size, color, opacity, el: ta };
+  setTimeout(() => ta.focus(), 0);
+}
+let measureCtx = null;
+function wrapText(text, font, width) {
+  measureCtx = measureCtx || document.createElement('canvas').getContext('2d');
+  measureCtx.font = font;
+  const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  const out = [];
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (const { segment: ch } of seg.segment(para)) {
+      if (line && measureCtx.measureText(line + ch).width > width) {
+        const sp = line.lastIndexOf(' ');
+        if (sp > 0 && ch !== ' ') { out.push(line.slice(0, sp)); line = line.slice(sp + 1) + ch; }
+        else { out.push(line); line = ch === ' ' ? '' : ch; }
+      } else line += ch;
+    }
+    out.push(line);
+  }
+  return out;
+}
+function commitBoxEditor(cancel) {
+  const ed = annEditor;
+  if (!ed) return;
+  annEditor = null;
+  ed.el.remove();
+  const text = ed.el.value.replace(/\s+$/, '');
+  if (cancel || !text.trim()) return;
+  const pad = ed.size * 0.15, wPt = ed.w / ed.vp.scale;
+  const lines = wrapText(text, `${ed.size}px ${ANN_FONT}`, wPt - 2 * pad);
+  const hPt = lines.length * ed.size * 1.3 + 2 * pad;
+  const { x, y, w, vp } = ed;
+  queueAnn({ kind: 'add', type: 'box', page: ed.num, color: ed.color, opacity: ed.opacity, size: ed.size, text, lines, wPt, hPt,
+    cm: screenSquare(vp, [x, y], [x + w, y], [x, y + hPt * vp.scale]) }, ed.d);
+}
+
+// 文字批注: a small window by the note, to write it, read it, change it or delete it
+function openNotePop(note, anchor) {
+  closeNotePop(true);
+  const d = activeDoc();
+  annNote = { ...note, d, num: note.num || state.currentPage, editing: !note.ref };
+  renderNotePop();
+  if (!note.ref && annView) {                      // where the new note goes, until it is saved
+    const c = cmCorners(note.cm), P = (x, y) => annView.vp.convertToViewportPoint(x, y).join(',');
+    const live = $('#annLayer .ann-live');
+    if (live) live.innerHTML = `<polygon fill="#fbd140" stroke="#735400" stroke-width="1" points="${P(c[0], c[1])} ${P(c[2], c[3])} ${P(c[6], c[7])} ${P(c[4], c[5])}"/>`;
+  }
+  const pop = $('#annNotePop');
+  pop.hidden = false;
+  const left = Math.max(8, Math.min(anchor.right + 8, window.innerWidth - pop.offsetWidth - 8));
+  const top = Math.max(8, Math.min(anchor.top, window.innerHeight - pop.offsetHeight - 8));
+  Object.assign(pop.style, { left: left + 'px', top: top + 'px' });
+  if (annNote.editing) setTimeout(() => $('#anpEdit').focus(), 0);
+}
+function renderNotePop() {
+  const n = annNote;
+  $('#anpText').hidden = n.editing;
+  $('#anpText').textContent = n.text || '';
+  $('#anpEdit').hidden = !n.editing;
+  if (n.editing) $('#anpEdit').value = n.text || '';
+  const act = $('#anpActions');
+  act.innerHTML = '';
+  const add = (label, run, cls = '') => { const b = document.createElement('button'); b.className = 'btn small ' + cls; b.textContent = label; b.addEventListener('click', run); act.appendChild(b); };
+  if (n.editing) {
+    add(t('取消'), () => closeNotePop(false));
+    add(t('保存'), () => closeNotePop(true), 'primary');
+  } else {
+    add(t('删除'), () => { const ref = n.ref; closeNotePop(false); queueAnn({ kind: 'del', ref }, n.d); }, 'danger');
+    add(t('编辑'), () => { n.editing = true; renderNotePop(); $('#anpEdit').focus(); });
+    add(t('关闭'), () => closeNotePop(false), 'primary');
+  }
+}
+// save: what is written is kept (a click elsewhere keeps it too); otherwise dropped
+function closeNotePop(save) {
+  const n = annNote;
+  if (!n) return;
+  annNote = null;
+  $('#anpEdit').blur();                            // Ctrl+Z and the keys go back to the page
+  $('#annNotePop').hidden = true;
+  const live = $('#annLayer .ann-live');
+  if (live && !n.ref) live.innerHTML = '';
+  if (!save || !n.editing) return;
+  const text = $('#anpEdit').value.replace(/\s+$/, '');
+  if (n.ref) { if (text !== (n.text || '')) queueAnn({ kind: 'edit', ref: n.ref, text, old: n.text || '' }, n.d); }
+  else if (text.trim()) queueAnn({ kind: 'add', type: 'note', page: n.num, color: '#fbd140', opacity: 1, text, cm: n.cm }, n.d);
+}
+$('#anpEdit').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeNotePop(false); }
+  else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); closeNotePop(true); }
+});
+
+// Right-click on an annotation (any program's, or one made here and not saved yet): the smallest one under the pointer
+function annAt(e) {
+  const d = activeDoc();
+  if (!annView || !e || !d) return null;
+  const c = $('#pageCanvas').getBoundingClientRect(), { vp } = annView;
+  if (e.clientX < c.left || e.clientX > c.right || e.clientY < c.top || e.clientY > c.bottom) return null;
+  const [px, py] = vp.convertToPdfPoint((e.clientX - c.left) * vp.width / c.width, (e.clientY - c.top) * vp.height / c.height);
+  let best = null, least = Infinity;
+  const pending = (d.annOps || []).filter((o) => o.kind === 'add' && !o.taken && o.page === annView.num).map((o) => {
+    const p = o.quads ? o.quads.flat() : o.points || cmCorners(o.cm), xs = p.filter((_, i) => i % 2 === 0), ys = p.filter((_, i) => i % 2 === 1);
+    const pad = (o.width || 0) / 2;
+    return { pending: o, rect: [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad] };
+  });
+  for (const a of [...annList, ...pending]) {
+    const [x0, y0, x1, y1] = a.rect;
+    if (px < Math.min(x0, x1) - 2 || px > Math.max(x0, x1) + 2 || py < Math.min(y0, y1) - 2 || py > Math.max(y0, y1) + 2) continue;
+    const area = Math.abs((x1 - x0) * (y1 - y0));
+    if (area < least) { least = area; best = a; }
+  }
+  return best;
+}
+// Ctrl+Z: the last step goes, one at a time, back to the document as it was opened. A step not saved yet simply goes;
+// a saved one is undone by a change that, like any other, goes into the file with the next 保存.
+function annUndo() {
+  const d = activeDoc();
+  if (!d || d.savingRot) return false;               // (while saving: the steps are being written)
+  if (annEditor) { commitBoxEditor(true); return true; }
+  const steps = d.annSteps || [];
+  while (steps.length) {
+    const op = steps.pop();
+    if (op.kind === 'drop') { d.annOps.push(op.op); annChanged(d, false); return true; }
+    if (!op.saved) {
+      if (!d.annOps.includes(op)) continue;           // (already gone)
+      d.annOps = d.annOps.filter((o) => o !== op);
+      annChanged(d, op.kind !== 'add');
+      return true;
+    }
+    const back = op.kind === 'add' ? { kind: 'del', ref: op.ref }
+      : op.kind === 'edit' ? { kind: 'edit', ref: op.ref, text: op.old || '' }
+      : { kind: 'restore', ref: op.ref, popup: op.popup, at: op.at, look: op.look };
+    if (!back.ref) continue;
+    const put = back.kind === 'del' && d.annOps.find((o) => o.kind === 'restore' && o.ref === back.ref && !o.taken);
+    if (put) { d.annOps = d.annOps.filter((o) => o !== put); annChanged(d, false); return true; }   // (it is not in the file anyway)
+    queueAnn(back, d, true);
+    return true;
+  }
+  return false;
+}
+document.addEventListener('keydown', (e) => {
+  if (state.mode !== 'view' || !state.pdfDoc) return;
+  if (e.key === 'Escape') {
+    if (!$('#annPop').hidden) { $('#annPop').hidden = true; e.preventDefault(); }
+    else if (annTool && !annEditor && !annNote && ctxEl.hidden) { setAnnTool(null); e.preventDefault(); }
+    return;
+  }
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
+  if (e.target.closest && e.target.closest('input, textarea, select')) return;
+  if (annUndo()) e.preventDefault();
+});
+
+// Into the PDF (保存, with pdf-lib): each new one is an annotation with its own picture of itself (appearance), drawn the
+// same in every program (op.ref: where it went); a deleted one leaves the page's list (op.at: which page); a changed
+// note gets its new words; one put back by Ctrl+Z goes back on its page.
+async function applyAnnots(pdf, ops) {
+  const L = PDFLib, ctx = pdf.context, now = new Date();
+  const refOf = (s) => { const m = /^(\d+)R(\d*)$/.exec(s || ''); return m ? L.PDFRef.of(+m[1], +(m[2] || 0)) : null; };
+  const text = (s) => L.PDFHexString.fromText(s);
+  const f = (n) => +n.toFixed(2);
+  const bbox = (p, pad = 0) => {
+    const xs = p.filter((_, i) => i % 2 === 0), ys = p.filter((_, i) => i % 2 === 1);
+    return [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad].map(f);
+  };
+  for (const op of ops) {
+    if (op.kind === 'restore') {                   // Ctrl+Z on a deleted one already saved: back on its page
+      const back = [op.ref, op.popup].map(refOf).filter((r) => r && ctx.lookup(r) instanceof L.PDFDict);
+      if (back.length && op.at >= 0 && op.at < pdf.getPageCount()) back.forEach((r) => pdf.getPage(op.at).node.addAnnot(r));
+      continue;
+    }
+    if (op.kind === 'del' || op.kind === 'edit') {
+      const m = /^(\d+)R(\d*)$/.exec(op.ref || '');
+      if (!m) continue;
+      const num = +m[1], gen = +(m[2] || 0);
+      for (const [at, page] of pdf.getPages().entries()) {
+        const annots = page.node.Annots();
+        if (!annots) continue;
+        for (let i = 0; i < annots.size(); i++) {
+          const r = annots.get(i);
+          if (!(r instanceof L.PDFRef) || r.objectNumber !== num || r.generationNumber !== gen) continue;
+          const dict = ctx.lookup(r);
+          if (op.kind === 'edit') {
+            if (dict instanceof L.PDFDict) { dict.set(L.PDFName.of('Contents'), text(op.text)); dict.set(L.PDFName.of('M'), L.PDFString.fromDate(now)); }
+            break;
+          }
+          annots.remove(i);                         // (the object stays in the file: Ctrl+Z can put it back)
+          const popup = dict instanceof L.PDFDict && dict.get(L.PDFName.of('Popup'));
+          const k = popup instanceof L.PDFRef ? annots.indexOf(popup) : -1;
+          if (k >= 0) annots.remove(k);
+          Object.assign(op, { at, popup: k >= 0 ? refText(popup) : null });
+          break;
+        }
+      }
+      continue;
+    }
+    // (the opacity is in the appearance only, not in /CA, which programs would apply to it a second time)
+    const color = hexRgb(op.color), rgb = color.join(' '), alpha = +(op.opacity ?? 1).toFixed(2);
+    let sub, rect, content, res = {}, extra = {};
+    if (op.type === 'hl' || op.type === 'area') {
+      const pts = op.quads.flat();
+      sub = 'Highlight';
+      rect = bbox(pts);
+      content = `/GS0 gs ${rgb} rg\n` + op.quads.map((q) => `${f(q[0])} ${f(q[1])} m ${f(q[2])} ${f(q[3])} l ${f(q[6])} ${f(q[7])} l ${f(q[4])} ${f(q[5])} l h f`).join('\n');
+      res = { ExtGState: { GS0: { Type: 'ExtGState', BM: 'Multiply', ca: alpha, CA: alpha } } };   // the words show through, as with a marker
+      extra = { QuadPoints: pts.map(f) };
+    } else if (op.type === 'ink') {
+      const p = op.points.map(f);
+      sub = 'Ink';
+      rect = bbox(p, op.width);
+      let path = `${p[0]} ${p[1]} m`;
+      for (let i = 2; i < p.length; i += 2) path += ` ${p[i]} ${p[i + 1]} l`;
+      content = `/GS0 gs ${rgb} RG ${op.width} w 1 J 1 j\n${path} S`;
+      res = { ExtGState: { GS0: { Type: 'ExtGState', ca: alpha, CA: alpha } } };
+      extra = { InkList: [p], BS: { W: op.width } };
+    } else if (op.type === 'note') {
+      sub = 'Text';
+      rect = bbox(cmCorners(op.cm));
+      content = `q ${op.cm.map(f).join(' ')} cm\n0.984 0.82 0.25 rg 0.45 0.33 0 RG 0.06 w\n` +
+        '0.06 0.3 m 0.94 0.3 l 0.94 0.94 l 0.06 0.94 l h B\n0.26 0.3 m 0.2 0.06 l 0.48 0.3 l B\n' +
+        '0.2 0.77 m 0.8 0.77 l 0.2 0.62 m 0.8 0.62 l 0.2 0.47 m 0.62 0.47 l S\nQ';
+      extra = { Name: 'Comment', Contents: text(op.text), Open: false };
+    } else {
+      sub = 'FreeText';
+      const img = await pdf.embedPng(await textBoxPng(op));
+      rect = bbox(cmCorners(op.cm));
+      content = `q /GS0 gs ${op.cm.map(f).join(' ')} cm /Im0 Do Q`;
+      res = { XObject: { Im0: img.ref }, ExtGState: { GS0: { Type: 'ExtGState', ca: alpha, CA: alpha } } };
+      extra = { Contents: text(op.text), DA: L.PDFString.of(`/Helv ${op.size} Tf ${rgb} rg`), BS: { W: 0 } };
+    }
+    const ap = ctx.register(ctx.flateStream(content, { Type: 'XObject', Subtype: 'Form', BBox: rect, Resources: res }));
+    const dict = ctx.obj({ Type: 'Annot', Subtype: sub, Rect: rect, F: 4, C: color, AP: { N: ap },
+      NM: text(`gr-${now.getTime().toString(36)}-${op.uid}`), M: L.PDFString.fromDate(now), CreationDate: L.PDFString.fromDate(now), ...extra });
+    const ref = ctx.register(dict);
+    pdf.getPage(op.page - 1).node.addAnnot(ref);
+    op.ref = refText(ref);
+  }
+}
+// A text box's words as a picture, 4 pixels a point (288 dpi): any language prints as written, with no font to embed.
+async function textBoxPng(op) {
+  const k = 4, pad = op.size * 0.15 * k, fs = op.size * k;
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(op.wPt * k));
+  c.height = Math.max(1, Math.round(op.hPt * k));
+  const g = c.getContext('2d');
+  g.font = `${fs}px ${ANN_FONT}`;
+  g.fillStyle = op.color;
+  g.textBaseline = 'middle';
+  op.lines.forEach((line, i) => g.fillText(line, pad, pad + (i + 0.5) * fs * 1.3));
+  const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+  c.width = c.height = 0;
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
 /* ---------------- Language ---------------- */
 // Switching shows everything on screen in the new language: the markup (i18n.js), and the parts the page
 // writes itself, drawn again. Kept in the desktop program's settings (it also uses it), or in this browser.
@@ -4064,7 +4862,18 @@ if (window.electronAPI) {
     setOcrInstalled(await window.electronAPI.removeOcr());
   });
   $('#ucLater').addEventListener('click', () => { $('#updateCard').hidden = true; });
-  $('#ucGo').addEventListener('click', () => window.electronAPI.installUpdate());
+  $('#ucGo').addEventListener('click', async () => {
+    if (!(await askUnsaved([...docs]))) return;
+    window.electronAPI.setUnsaved(false);           // 不保存: the program may close for the installer
+    window.electronAPI.installUpdate();
+  });
+  // Closing the window (or 退出 in the tray) with 批注 not saved: the main process waits for the answer.
+  let closeAsking = false;
+  window.electronAPI.onCloseRequest(async () => {
+    if (closeAsking) return;
+    closeAsking = true;
+    try { if (await askUnsaved([...docs])) window.electronAPI.closeAnyway(); } finally { closeAsking = false; }
+  });
 }
 setTimeout(preloadLibsWhenIdle, 2500);
 </script>

@@ -28,7 +28,7 @@ with display(), sync_playwright() as pw:
         ev('() => { localStorage.setItem("ocrOffered", "1"); ocrCard({ title: "" }); closeOcrCard(); }')
         ev('''() => { window.runPrint = async () => {
                 window.__printed = { label: $('#pdFile').textContent, pages: selectedPrintPages().map(p => [p.doc.numPages, p.num]),
-                                     quality: $('#pdQuality').value, turn: $('#pdAutoRot').checked };
+                                     quality: PRINT_DPI, choice: !!document.querySelector('#pdQuality'), turn: $('#pdAutoRot').checked };
                 $('#printDlg').hidden = true; }; }''')
         app.start('--printall', D / 'scan 10.pdf', D / 'scan 3.pdf', D / 'scan 2.pdf', D / 'scan 1.pdf')
         pg.wait_for_selector('#pwDlg:not([hidden])', timeout=30000)
@@ -37,7 +37,7 @@ with display(), sync_playwright() as pw:
         pg.wait_for_function('!!window.__printed', timeout=30000)
         got = ev('window.__printed')
         check('in_name_order', got['pages'] == [[3, 1], [3, 2], [3, 3], [2, 1], [2, 2]] + [[10, n] for n in range(1, 11)], got['pages'])
-        check('print_window_says_what', [got['label'], got['quality'], got['turn']] == ['合并打印 3 个文件 · 共 15 页', '200', True], got)
+        check('print_window_says_what', [got['label'], got['quality'], got['choice'], got['turn']] == ['合并打印 3 个文件 · 共 15 页', 600, False, True], got)
         pg.wait_for_selector('#msgDlg:not([hidden])', timeout=10000)
         check('damaged_one_named', [pg.text_content('#msgTitle'), 'scan 3.pdf' in pg.text_content('#msgText')] == ['有 1 个文件没有打印', True],
               [pg.text_content('#msgTitle'), pg.text_content('#msgText')])

@@ -36,6 +36,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setResident: (on) => ipcRenderer.invoke('settings:set-resident', on),
   setLang: (lang) => ipcRenderer.invoke('settings:set-lang', lang),
   perf: (label) => ipcRenderer.send('perf', label),
+  // 批注 not saved yet: closing the window asks the page first (onCloseRequest), which answers closeAnyway() to close
+  setUnsaved: (on) => ipcRenderer.send('app:unsaved', !!on),
+  onCloseRequest: (callback) => ipcRenderer.on('close-request', () => callback()),
+  closeAnyway: () => ipcRenderer.send('app:close-anyway'),
   // { state: 'available'|'downloading'|'installing'|'error', version, notes?, percent?, message? }
   onUpdate: (callback) => ipcRenderer.on('update', (_event, u) => callback(u)),
   installUpdate: () => ipcRenderer.invoke('update:install'),
