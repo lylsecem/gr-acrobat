@@ -1,3 +1,2 @@
-3.3.0
-- View has new Annotate tools (under View on the left): Highlight text, Highlight area, Draw, Note and Text box, in the seven colours of the rainbow, with sliders for size and transparency; the pointer becomes a pencil. Annotations go into the file when you press Save (Ctrl+S), and closing without saving asks first; WPS, Acrobat and other programs show and print them too. Right-click one to delete it; Ctrl+Z takes back one change at a time, all the way back to the document as it was opened (saved changes too). Turns are still saved by themselves.
-- Printing is always at 600 dpi, sharper, with no quality to choose.
+3.3.1
+- Printing now works as in WPS and Acrobat: text and lines go to the printer as they are, not as a picture of the page. On laser printers text is no longer grey, fuzzy or dotted, but as black and sharp as from WPS, and printing is faster. Pages print at their own size; a page larger than A4 is shrunk to fit A4.

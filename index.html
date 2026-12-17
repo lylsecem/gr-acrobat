@@ -3657,8 +3657,8 @@ function escapeHtml(s) {
 }
 
 /* ---------------- Print ---------------- */
-// Pages are rendered to images at the chosen resolution, laid out one per sheet with print CSS,
-// then handed to the system print window (printer, paper, copies and duplex are chosen there).
+// The pages chosen here go to the system print window (printer, paper, copies and duplex are chosen there): as a PDF
+// of just those pages (printPdfBytes), or as pictures of them where that cannot be.
 let printJob = null;
 let printCancelled = false;
 let printBusy = false;
@@ -3669,12 +3669,12 @@ function currentPrintSource() {
     return {
       name: ($('#orgName').value.trim() || t('合并结果')),
       merge: true,
-      pages: org.pages.map(p => ({ doc: org.sources.get(p.src).pdfjs, num: p.idx + 1, rot: p.rot, uid: p.uid })),
+      pages: org.pages.map(p => ({ doc: org.sources.get(p.src).pdfjs, pw: org.sources.get(p.src).password, num: p.idx + 1, rot: p.rot, uid: p.uid })),
     };
   }
   if (!state.pdfDoc) return null;
   const pages = [];
-  for (let i = 1; i <= state.numPages; i++) pages.push({ doc: state.pdfDoc, num: i, rot: state.pageRot[i] || 0 });
+  for (let i = 1; i <= state.numPages; i++) pages.push({ doc: state.pdfDoc, pw: state.password, num: i, rot: state.pageRot[i] || 0 });
   return { name: state.fileName, merge: false, pages, current: state.currentPage };
 }
 // Printing prints the file: 批注 not saved yet are saved first, or left out.
@@ -3737,14 +3737,65 @@ function selectedPrintPages() {
   return [...set].sort((a, b) => a - b).map(i => all[i - 1]);
 }
 
-// Pages are printed at 600 dpi: small print and scans come out as sharp as the printer can put them (a page larger
-// than 8000 pixels a side is drawn a little coarser, to stay within what an older PC can hold).
+// Pages print as they are in the file, as WPS and Acrobat print them: a PDF of just these pages, turned as shown, goes
+// to Chromium's own PDF printing, which sends text and lines to the printer as text and lines (pictures of the pages
+// came out grey and dotted on laser printers). Pages print at their own size; one larger than A4 is shrunk to fit A4,
+// and a picture fills A4. Where this cannot be (a PDF pdf-lib cannot read) it throws, and the pages print as pictures.
+const A4 = [595.28, 841.89];
+async function printPdfBytes(list, autoRotate) {
+  await ensureLibs();
+  const out = await PDFDocument.create();
+  const srcs = new Map();                            // pdf.js document → its pages in print order (one may come twice)
+  for (const it of list) {
+    if (!srcs.has(it.doc)) srcs.set(it.doc, { pw: it.pw || '', idxs: [] });
+    srcs.get(it.doc).idxs.push(it.num - 1);
+  }
+  for (const [doc, s] of srcs) {
+    const src = await PDFDocument.load(await plainBytes(doc, s.pw));
+    s.copies = await out.copyPages(src, s.idxs);     // one copy per source keeps shared fonts and pictures once
+  }
+  for (const it of list) {
+    const pg = srcs.get(it.doc).copies.shift();
+    let rot = (((pg.getRotation().angle + it.rot) % 360) + 360) % 360;
+    const box = pg.getCropBox();
+    let [w, h] = rot % 180 ? [box.height, box.width] : [box.width, box.height];
+    if (autoRotate && w > h) { rot = (rot + 90) % 360; [w, h] = [h, w]; }   // landscape on portrait paper: turned to fill it
+    pg.setRotation(degrees(rot));
+    const [pw, ph] = w > h ? [A4[1], A4[0]] : A4;
+    const f = Math.min(pw / w, ph / h);
+    if (f < 0.99 || (it.doc.isImage && f > 1.01)) pg.scale(f, f);
+    out.addPage(pg);
+  }
+  return out.save();
+}
+
+// The way used before, and still where the PDF way cannot be: pages drawn as pictures at 600 dpi, laid out one per
+// sheet with print CSS (a page larger than 8000 pixels a side is drawn a little coarser, for older PCs).
 const PRINT_DPI = 600;
 async function runPrint() {
   const list = selectedPrintPages();
   if (!list.length) { $('#pdProgress').textContent = t('请输入有效的页码，例如 1-3,5'); return; }
   const dpi = PRINT_DPI;
   const autoRotate = $('#pdAutoRot').checked;
+  if (window.electronAPI && window.electronAPI.printPdf) {
+    printBusy = true;
+    printCancelled = false;
+    $('#pdGo').disabled = true;
+    $('#pdProgress').textContent = t('正在准备打印…');
+    let r = null;
+    try {
+      const bytes = await printPdfBytes(list, autoRotate);
+      if (!printCancelled) {
+        $('#pdProgress').textContent = t('正在打开打印窗口…');
+        r = await window.electronAPI.printPdf(bytes, printJob.name);
+      }
+    } catch (err) {
+      console.warn('printing the PDF itself failed; printing pictures of the pages', err);
+    } finally {
+      printBusy = false;
+    }
+    if (printCancelled || (r && !r.unready)) { $('#printDlg').hidden = true; return; }
+  }
   const area = $('#printArea');
   const urls = [];
   const imgs = [];
@@ -3819,7 +3870,7 @@ async function printFiles(files) {
       try { opened = await loadPdf({ data: await api.readFile(f.path) }, f.name).result; } catch { opened = null; }
       if (!opened) { left.push(f.name); continue; }
       docsToPrint.push(opened.doc);
-      for (let i = 1; i <= opened.doc.numPages; i++) pages.push({ doc: opened.doc, num: i, rot: 0 });
+      for (let i = 1; i <= opened.doc.numPages; i++) pages.push({ doc: opened.doc, pw: opened.password, num: i, rot: 0 });
     }
     if (pages.length) {
       const n = docsToPrint.length;

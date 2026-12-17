@@ -88,3 +88,4 @@ npm run dist                          # 改了安装程序时：能编出来；�
 - 拖放时 dragleave 的 relatedTarget 常为空，用坐标判断是否真的离开。
 - Electron 31 起取文件路径用 `webUtils.getPathForFile`（preload 的 `pathOf`），不要用 `File.path`。
 - 文字识别：tesseract.js 的 `terminate()` 不会让等待中的任务失败，停止要靠 Promise.race。
+- 打印走 Chromium 自带的 PDF 查看器（隐藏窗口，`plugins: true`）：必须等查看器的 `loadProgress_` 到 100 再打印，否则打出空白页；`print()` 要对查看器自己的 webContents 调用，对外层窗口调用时打印完或取消都不会回调。升级 Electron 后跑 `test_print_pdf`，并在真机上点一次打印、取消。

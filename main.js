@@ -268,10 +268,59 @@ ipcMain.handle('settings:set-lang', (_e, value) => {
   return lang;
 });
 
-// The page lays out the pages to print with print CSS, then asks for the system print window.
+// The page lays out the pages to print with print CSS, then asks for the system print window. (Used only when the
+// PDF way below cannot be.)
 ipcMain.handle('print', (event) => new Promise((resolve) => {
   event.sender.print({ silent: false, printBackground: true }, (success, failureReason) => resolve({ success, failureReason }));
 }));
+
+// Printing as WPS and Acrobat do: the page builds a PDF of just the pages to print (pdf-lib), and Chromium's own PDF
+// viewer (PDFium) sends its text and lines to the printer as they are. Pictures of the pages instead come out grey
+// and dotted on laser printers. The PDF is shown in a hidden window; Chromium prints a blank page if asked before the
+// viewer has the document, so this waits for the viewer to say it has loaded it all. { success, failureReason },
+// or { unready } when the viewer never got ready (the page then prints pictures of the pages, as before).
+// GR_TEST_DIALOGS' { print } names a file the tests get the printout in, as a PDF, instead of the print window.
+ipcMain.handle('print:pdf', async (_e, bytes, name) => {
+  const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'gr-print-'));
+  const safe = String(name || 'print').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/\.pdf$/i, '').slice(0, 120) || 'print';
+  const file = path.join(dir, safe + '.pdf');            // its name is the print job's name in the printer queue
+  let win = null;
+  try {
+    fs.writeFileSync(file, Buffer.from(bytes));
+    win = new BrowserWindow({
+      show: false, parent: mainWindow || undefined,
+      webPreferences: { plugins: true, contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+    });
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    await win.loadFile(file);
+    const url = pathToFileURL(file).toString();
+    const viewer = () => require('electron').webContents.getAllWebContents().find((wc) =>
+      !wc.isDestroyed() && wc.mainFrame && wc.mainFrame.framesInSubtree.some((f) => f.url === url) && wc !== win.webContents);
+    const until = Date.now() + 30000;
+    let ready = false, v = null;
+    while (!ready && Date.now() < until) {
+      v = viewer();
+      if (v && !v.isLoading()) {
+        ready = await v.executeJavaScript('(() => { const e = document.querySelector("pdf-viewer"); return !!e && e.loadProgress_ === 100; })()')
+          .catch(() => false);
+      }
+      if (!ready) await new Promise((r) => setTimeout(r, 30));
+    }
+    if (!ready) return { unready: true };
+    const out = process.env.GR_TEST_DIALOGS && testAnswer('print');
+    if (out) {
+      fs.writeFileSync(out, await win.webContents.printToPDF({ preferCSSPageSize: true }));
+      return { success: true };
+    }
+    // Asked of the viewer itself: asked of the window around it, the answer (printed, cancelled) never comes.
+    return await new Promise((resolve) => {
+      v.print({ silent: false }, (success, failureReason) => resolve({ success, failureReason }));
+    });
+  } finally {
+    if (win && !win.isDestroyed()) win.destroy();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 // Saving pages from a password-protected PDF needs an unprotected copy (pdf-lib reads only unprotected PDFs).
 // GRAcrobatUnlock.exe makes it with PDFium; it is installed with the thumbnail component and gets the password

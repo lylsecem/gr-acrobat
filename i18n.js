@@ -263,6 +263,7 @@ const TEXTS = {
   '打印机、纸张大小、份数和双面打印，在下一步的系统打印窗口里选择。': ['Printer, paper size, copies and two-sided printing are chosen in the Windows print window that follows.', 'เลือกเครื่องพิมพ์ ขนาดกระดาษ จำนวนชุด และการพิมพ์สองหน้าได้ในหน้าต่างพิมพ์ของ Windows ขั้นถัดไป'],
   '请输入有效的页码，例如 1-3,5': ['Enter valid page numbers, e.g. 1-3,5', 'ใส่เลขหน้าที่ถูกต้อง เช่น 1-3,5'],
   '正在准备第 {i} / {n} 页…': ['Preparing page {i} of {n}…', 'กำลังเตรียมหน้า {i} จาก {n}…'],
+  '正在准备打印…': ['Preparing to print…', 'กำลังเตรียมการพิมพ์…'],
   '正在打开打印窗口…': ['Opening the print window…', 'กำลังเปิดหน้าต่างพิมพ์…'],
   '打印失败：': ['Printing failed: ', 'พิมพ์ไม่สำเร็จ: '],
 
