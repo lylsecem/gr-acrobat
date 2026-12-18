@@ -1,4 +1,5 @@
-# The viewer: mouse wheel and touchpad page turning, ↑ ↓ keys, Ctrl + wheel and pinch zoom, in the real program.
+# The viewer: mouse wheel and touchpad page turning, ↑ ↓ keys, Ctrl + wheel and pinch zoom, in the real program;
+# text in a font the PDF doesn't carry (STSong-Light / SimSun, coded with Adobe's character tables) is drawn.
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -122,6 +123,13 @@ with display(), sync_playwright() as p:
         ev('setMode("ocr")'); pg.wait_for_timeout(500)
         ev(DOWN); pg.wait_for_timeout(300); ev(DOWN); pg.wait_for_timeout(300)
         check('turns_pages_on_ocr_screen_too', cur() == c0 + 2, [c0, cur()])
+        # ---- text in a font the file doesn't carry (SimSun on Chinese forms): needs Adobe's character tables
+        app.start(FIX / 'cidfont.pdf')
+        pg.wait_for_function('state.fileName === "cidfont.pdf" && document.querySelector("#pageCanvas").width > 0', timeout=30000)
+        pg.wait_for_timeout(600)
+        text = ev('async () => (await (await state.pdfDoc.getPage(1)).getTextContent()).items.map((i) => i.str).join(" ")')
+        check('cid_font_text_read', '江苏' in text and 'JIANGSU' in text, text)
+        check('cid_font_text_drawn', ev('__ink()') > 100, ev('__ink()'))
         check('no_page_errors', not errs, errs)
         b.close()
     finally:

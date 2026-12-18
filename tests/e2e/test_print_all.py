@@ -1,7 +1,7 @@
-# 合并打印 from Explorer's right-click menu in the real program: the selected PDFs go to the print window together,
-# in the order Explorer lists them by name (whatever order they arrive in), without opening tabs; a protected one asks
-# for its password, a damaged one is left out and named afterwards. Windows' own print window is not opened: the
-# step that would open it is replaced, and what it would print is recorded.
+# 合并打印 from Explorer's right-click menu in the real program: the selected PDFs go to 打印 together, in the order
+# Explorer lists them by name (whatever order they arrive in), without opening tabs; a protected one asks for its
+# password, a damaged one is left out and named afterwards. Nothing reaches a printer: the step that would print is
+# replaced, and what it would print is recorded.
 import shutil, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -28,16 +28,19 @@ with display(), sync_playwright() as pw:
         ev('() => { localStorage.setItem("ocrOffered", "1"); ocrCard({ title: "" }); closeOcrCard(); }')
         ev('''() => { window.runPrint = async () => {
                 window.__printed = { label: $('#pdFile').textContent, pages: selectedPrintPages().map(p => [p.doc.numPages, p.num]),
-                                     quality: PRINT_DPI, choice: !!document.querySelector('#pdQuality'), turn: $('#pdAutoRot').checked };
-                $('#printDlg').hidden = true; }; }''')
+                                     quality: PRINT_DPI, choice: !!document.querySelector('#pdQuality'),
+                                     turn: document.querySelector('input[name=pdOrient]:checked').value };
+                hidePrintDialog(); }; }''')
         app.start('--printall', D / 'scan 10.pdf', D / 'scan 3.pdf', D / 'scan 2.pdf', D / 'scan 1.pdf')
         pg.wait_for_selector('#pwDlg:not([hidden])', timeout=30000)
         check('protected_one_asks', 'scan 1.pdf' in pg.text_content('#pwFile'), pg.text_content('#pwFile'))
         pg.fill('#pwInput', '1234'); pg.keyboard.press('Enter')
+        pg.wait_for_selector('#printDlg:not([hidden])', timeout=30000)
+        pg.click('#pdGo')
         pg.wait_for_function('!!window.__printed', timeout=30000)
         got = ev('window.__printed')
         check('in_name_order', got['pages'] == [[3, 1], [3, 2], [3, 3], [2, 1], [2, 2]] + [[10, n] for n in range(1, 11)], got['pages'])
-        check('print_window_says_what', [got['label'], got['quality'], got['choice'], got['turn']] == ['合并打印 3 个文件 · 共 15 页', 600, False, True], got)
+        check('print_window_says_what', [got['label'], got['quality'], got['choice'], got['turn']] == ['合并打印 3 个文件 · 共 15 页', 600, False, 'auto'], got)
         pg.wait_for_selector('#msgDlg:not([hidden])', timeout=10000)
         check('damaged_one_named', [pg.text_content('#msgTitle'), 'scan 3.pdf' in pg.text_content('#msgText')] == ['有 1 个文件没有打印', True],
               [pg.text_content('#msgTitle'), pg.text_content('#msgText')])

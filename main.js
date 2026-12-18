@@ -268,10 +268,39 @@ ipcMain.handle('settings:set-lang', (_e, value) => {
   return lang;
 });
 
-// The page lays out the pages to print with print CSS, then asks for the system print window. (Used only when the
-// PDF way below cannot be.)
-ipcMain.handle('print', (event) => new Promise((resolve) => {
-  event.sender.print({ silent: false, printBackground: true }, (success, failureReason) => resolve({ success, failureReason }));
+// What 打印 asks of the printer, checked: with a printer named it prints straight to it (silent), without one
+// Windows' print window opens.
+const PAGE_SIZES = ['A3', 'A4', 'A5', 'Legal', 'Letter'];
+function printOptions(o) {
+  o = o || {};
+  const device = typeof o.deviceName === 'string' ? o.deviceName : '';
+  if (!device) return { silent: false, printBackground: true };
+  const size = o.pageSize;
+  return {
+    silent: true, printBackground: true, deviceName: device,
+    copies: Math.min(999, Math.max(1, Math.floor(Number(o.copies) || 1))), collate: true,
+    color: o.color !== false,
+    duplexMode: ['simplex', 'longEdge', 'shortEdge'].includes(o.duplexMode) ? o.duplexMode : 'simplex',
+    pageSize: PAGE_SIZES.includes(size) ? size
+      : size && Number(size.width) > 0 && Number(size.height) > 0 ? { width: Math.round(size.width), height: Math.round(size.height) } : 'A4',
+  };
+}
+async function printerList() {
+  const list = mainWindow ? await mainWindow.webContents.getPrintersAsync() : [];
+  return list.map((p) => ({ name: p.name, displayName: p.displayName || p.name,
+    isDefault: !!(p.isDefault || (p.options && p.options['printer-is-default'] === 'true')) }));
+}
+ipcMain.handle('print:printers', () => printerList().catch(() => []));
+// 属性: the printer's own settings window (Windows' printing preferences), for a printer in the list only.
+ipcMain.handle('print:props', async (_e, name) => {
+  if (!(await printerList()).some((p) => p.name === name)) return false;
+  require('child_process').spawn('rundll32.exe', ['printui.dll,PrintUIEntry', '/e', '/n', name], { detached: true, stdio: 'ignore' }).unref();
+  return true;
+});
+
+// The page lays out the pages to print with print CSS, then prints them. (Used only when the PDF way below cannot be.)
+ipcMain.handle('print', (event, opts) => new Promise((resolve) => {
+  event.sender.print(printOptions(opts), (success, failureReason) => resolve({ success, failureReason }));
 }));
 
 // Printing as WPS and Acrobat do: the page builds a PDF of just the pages to print (pdf-lib), and Chromium's own PDF
@@ -279,8 +308,9 @@ ipcMain.handle('print', (event) => new Promise((resolve) => {
 // and dotted on laser printers. The PDF is shown in a hidden window; Chromium prints a blank page if asked before the
 // viewer has the document, so this waits for the viewer to say it has loaded it all. { success, failureReason },
 // or { unready } when the viewer never got ready (the page then prints pictures of the pages, as before).
-// GR_TEST_DIALOGS' { print } names a file the tests get the printout in, as a PDF, instead of the print window.
-ipcMain.handle('print:pdf', async (_e, bytes, name) => {
+// GR_TEST_DIALOGS' { print } names a file the tests get the printout in, as a PDF, instead of the printer (and next to
+// it, in .json, what the printer would have been asked).
+ipcMain.handle('print:pdf', async (_e, bytes, name, opts) => {
   const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'gr-print-'));
   const safe = String(name || 'print').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/\.pdf$/i, '').slice(0, 120) || 'print';
   const file = path.join(dir, safe + '.pdf');            // its name is the print job's name in the printer queue
@@ -310,11 +340,12 @@ ipcMain.handle('print:pdf', async (_e, bytes, name) => {
     const out = process.env.GR_TEST_DIALOGS && testAnswer('print');
     if (out) {
       fs.writeFileSync(out, await win.webContents.printToPDF({ preferCSSPageSize: true }));
+      fs.writeFileSync(out + '.json', JSON.stringify(printOptions(opts)));     // what the printer would have been asked
       return { success: true };
     }
     // Asked of the viewer itself: asked of the window around it, the answer (printed, cancelled) never comes.
     return await new Promise((resolve) => {
-      v.print({ silent: false }, (success, failureReason) => resolve({ success, failureReason }));
+      v.print(printOptions(opts), (success, failureReason) => resolve({ success, failureReason }));
     });
   } finally {
     if (win && !win.isDestroyed()) win.destroy();

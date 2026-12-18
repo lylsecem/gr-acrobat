@@ -7,8 +7,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   ready: () => ipcRenderer.invoke('app:ready'),
   readFile: (p) => ipcRenderer.invoke('file:read', p),
   readRange: (p, start, end) => ipcRenderer.invoke('file:range', p, start, end),
-  print: () => ipcRenderer.invoke('print'),
-  printPdf: (bytes, name) => ipcRenderer.invoke('print:pdf', bytes, name),
+  print: (opts) => ipcRenderer.invoke('print', opts),
+  printPdf: (bytes, name, opts) => ipcRenderer.invoke('print:pdf', bytes, name, opts),
+  printers: () => ipcRenderer.invoke('print:printers'),
+  printerProps: (name) => ipcRenderer.invoke('print:props', name),
   // An unprotected copy of a password-protected PDF, for saving pages from it: { bytes } or { error }
   unlockPdf: (bytes, password) => ipcRenderer.invoke('pdf:unlock', bytes, password),
   // Where a file picked or dropped in the page is on disk ('' when it isn't a file on this computer)

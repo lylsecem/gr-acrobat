@@ -19,7 +19,7 @@ main.js        主进程：单实例与启动参数（双击 / 打开方式打�
 preload.js     contextBridge：页面能调用的全部主进程功能（window.electronAPI）
 index.html     界面和全部页面逻辑（单文件：样式、标记、一个 <script>），按「/* ---- 区块 ---- */」分段
 i18n.js        界面语言：TEXTS 以中文原文为键，值是 [English, ไทย]；t()、translateMarkup()
-vendor/        pdf.js 3.11（显示）、pdf-lib 1.17（写 PDF，延迟加载）、IBM Plex Sans
+vendor/        pdf.js 3.11（显示；cmaps/ 是它的 Adobe 字符表，没嵌入字体的中文表格靠它显示）、pdf-lib 1.17（写 PDF，延迟加载）、IBM Plex Sans
 build/         打包：electron-builder 只生成目录，NSIS 安装程序由 make-installer.js 编译（任何系统都行）
 build/thumbs/  两个 C 小组件（PDFium 8125）：资源管理器缩略图 GRAcrobatThumbs.dll、解锁 GRAcrobatUnlock.exe；
                编好的 x64/ia32 文件入库，改了 src/ 才用 build.sh 重编（MinGW-w64；Windows 上用 llvm-mingw 的
@@ -88,4 +88,4 @@ npm run dist                          # 改了安装程序时：能编出来；�
 - 拖放时 dragleave 的 relatedTarget 常为空，用坐标判断是否真的离开。
 - Electron 31 起取文件路径用 `webUtils.getPathForFile`（preload 的 `pathOf`），不要用 `File.path`。
 - 文字识别：tesseract.js 的 `terminate()` 不会让等待中的任务失败，停止要靠 Promise.race。
-- 打印走 Chromium 自带的 PDF 查看器（隐藏窗口，`plugins: true`）：必须等查看器的 `loadProgress_` 到 100 再打印，否则打出空白页；`print()` 要对查看器自己的 webContents 调用，对外层窗口调用时打印完或取消都不会回调。升级 Electron 后跑 `test_print_pdf`，并在真机上点一次打印、取消。
+- 打印：页面用 pdf-lib 把要打的每张纸做成 PDF（每张都是纸的大小、竖着放；横向的纸整张转 90°），走 Chromium 自带的 PDF 查看器（隐藏窗口，`plugins: true`），选了打印机就 `silent` 直接打印：必须等查看器的 `loadProgress_` 到 100 再打印，否则打出空白页；`print()` 要对查看器自己的 webContents 调用，对外层窗口调用时打印完或取消都不会回调。升级 Electron 后跑 `test_print_pdf`，并在真机上点一次打印、取消。

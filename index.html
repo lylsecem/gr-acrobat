@@ -492,6 +492,44 @@
   .pd-note { color: var(--muted); font-size: 13px; line-height: 20px; }
   .pd-progress { min-height: 20px; margin: 12px 0 4px; color: var(--muted); font-size: 13px; }
   .pd-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+  /* 打印: settings on the left, the sheets as they will print on the right (laid out like WPS's print window) */
+  .pd.pr { width: min(800px, 100%); height: min(700px, calc(100vh - 32px)); display: flex; flex-direction: column; padding: 16px 20px; }
+  .pr-head { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+  .pr-head .pd-file { margin: 0; flex: 1 1 auto; min-width: 0; }
+  .pr-body { flex: 1 1 auto; display: flex; gap: 20px; min-height: 0; margin-top: 8px; }
+  .pr-set { flex: 1 1 380px; min-width: 0; overflow-y: auto; padding-right: 8px; font-size: 13px; }
+  .pr-sec { margin: 12px 0 8px; font-size: 14px; font-weight: 600; }
+  .pr-set > .pr-sec:first-child, .pr-prev > .pr-sec { margin-top: 4px; }
+  .pr-row { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 4px; flex-wrap: wrap; }
+  .pr-row label, .pr-opts label, .pr-line { display: inline-flex; align-items: center; gap: 6px; }
+  .pr-row label:has(input:disabled), .pr-opts label:has(input:disabled), .pr-line:has(input:disabled) { color: var(--faint); }
+  .pr-k { flex: none; min-width: 64px; color: var(--muted); white-space: nowrap; }
+  .pr-row select { flex: 1 1 auto; min-width: 0; height: 30px; font-size: 13px; }
+  .pr-push { margin-left: auto; }
+  .pr-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-bottom: 8px; }
+  .pr-opts .pr-full, .pr-opts .pr-row { grid-column: 1 / -1; margin: 0; }
+  .pr-line { margin: 4px 0 4px; }
+  .pr-set input[type="text"], .pr-set input[type="number"], .pr-nav input {
+    height: 28px; padding: 0 6px; border: 1px solid var(--control); border-radius: var(--radius-control);
+    background: var(--sheet); color: var(--text); font-size: 13px;
+  }
+  #pdCopies { width: 72px; }
+  #pdPct { width: 64px; }
+  #pdCustom { flex: 1 1 auto; min-width: 0; width: 140px; }
+  .pr-set input.bad { border-color: var(--negative); }
+  .pr-seg { display: flex; padding: 2px; margin-bottom: 10px; border: 1px solid var(--control); border-radius: var(--radius-control); }
+  .pr-seg button { flex: 1 1 0; height: 28px; border: 0; border-radius: 4px; background: none; color: var(--text); font-size: 13px; }
+  .pr-seg button.on { background: var(--active); font-weight: 500; }
+  .pr-seg button:not(.on):hover { background: var(--hover-well); }
+  .pr-prev { flex: 0 0 340px; display: flex; flex-direction: column; min-height: 0; }
+  .pr-stage { flex: 1 1 auto; min-height: 300px; display: flex; align-items: center; justify-content: center; padding: 12px; border-radius: var(--radius-card); background: var(--well); overflow: hidden; }
+  .pr-stage canvas { display: block; box-shadow: 0 1px 4px var(--page-edge); background: #fff; }
+  .pr-stage.gray canvas { filter: grayscale(1); }
+  .pr-nav { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 10px; font-size: 13px; }
+  .pr-nav input { width: 48px; text-align: center; }
+  .pr-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+  .pr-foot .pd-progress { flex: 1 1 auto; margin: 0; }
+  @media (max-width: 720px) { .pr-body { flex-direction: column; } .pr-prev { flex-basis: auto; } }
   .pw-input {
     width: 100%; height: var(--control-h); padding: 0 10px; border: 1px solid var(--control); border-radius: var(--radius-control);
     background: var(--sheet); color: var(--text); font-size: 14px;
@@ -836,22 +874,66 @@
   <div class="anp-actions" id="anpActions"></div>
 </div>
 <div class="pd-back" id="printDlg" hidden>
-  <div class="pd" role="dialog" aria-modal="true" aria-labelledby="pdTitle">
-    <div class="pd-title" id="pdTitle">打印</div>
-    <div class="pd-file" id="pdFile"></div>
-    <div class="pd-group">
-      <div class="pd-label">打印范围</div>
-      <label><input type="radio" name="pdRange" value="all" checked> 全部<span id="pdAllCount"></span></label>
-      <label><input type="radio" name="pdRange" value="second"> <span id="pdSecond"></span></label>
-      <label><input type="radio" name="pdRange" value="custom"> 自定义 <input type="text" id="pdCustom" placeholder="如 1-3,5,8"></label>
+  <div class="pd pr" role="dialog" aria-modal="true" aria-labelledby="pdTitle">
+    <div class="pr-head"><span class="pd-title" id="pdTitle">打印</span><span class="pd-file" id="pdFile"></span></div>
+    <div class="pr-body">
+      <div class="pr-set">
+        <div class="pr-sec">基础设置</div>
+        <div class="pr-row"><span class="pr-k">打印机</span><select id="pdPrinter" data-no-i18n></select><button class="btn small" id="pdProps">属性</button></div>
+        <div class="pr-row"><span class="pr-k">打印份数</span><input type="number" id="pdCopies" min="1" max="999" value="1">
+          <label class="pr-push"><input type="checkbox" id="pdGray"> 灰度打印</label></div>
+        <div class="pr-sec">页面范围</div>
+        <div class="pr-opts">
+          <label><input type="radio" name="pdRange" value="second"> <span id="pdSecond"></span></label>
+          <label><input type="radio" name="pdRange" value="all" checked> <span>所有页面<span id="pdAllCount"></span></span></label>
+          <label class="pr-full"><input type="radio" name="pdRange" value="custom"> 页码选择 <input type="text" id="pdCustom" placeholder="如 1-3,5,8"></label>
+        </div>
+        <div class="pr-row"><span class="pr-k">奇偶页面</span><select id="pdParity">
+          <option value="all">范围中所有页面</option><option value="odd">仅奇数页</option><option value="even">仅偶数页</option></select>
+          <label class="pr-push"><input type="checkbox" id="pdReverse"> 逆序打印</label></div>
+        <div class="pr-sec">打印方式</div>
+        <div class="pr-seg" id="pdMode">
+          <button type="button" data-mode="single" class="on">页面大小</button><button type="button" data-mode="nup">一张多页</button><button type="button" data-mode="booklet">小册子</button>
+        </div>
+        <div class="pr-opts" id="pdSingle">
+          <label><input type="radio" name="pdScale" value="fit" checked> 适合打印边距</label>
+          <label><input type="radio" name="pdScale" value="actual"> 实际大小</label>
+          <label><input type="radio" name="pdScale" value="shrink"> 缩小过大页面</label>
+          <label><input type="radio" name="pdScale" value="custom"> 自定义比例 <input type="number" id="pdPct" min="10" max="400" value="100"> %</label>
+        </div>
+        <div class="pr-opts" id="pdNup" hidden>
+          <div class="pr-row"><span class="pr-k">每张页数</span><select id="pdPerSheet">
+            <option value="2">2</option><option value="4" selected>4</option><option value="6">6</option><option value="9">9</option><option value="16">16</option></select></div>
+          <div class="pr-row"><span class="pr-k">排列顺序</span><select id="pdOrder">
+            <option value="rows">先横后竖</option><option value="cols">先竖后横</option></select></div>
+          <label><input type="checkbox" id="pdBorder"> 打印页边框</label>
+        </div>
+        <div class="pd-note" id="pdBooklet" hidden>每张纸两面各印两页，双面打印（短边翻转）后对折，就是一本小册子。</div>
+        <label class="pr-line"><input type="checkbox" id="pdDuplex"> 使用双面打印</label>
+        <div class="pr-sec">页面设置</div>
+        <div class="pr-row"><span class="pr-k">纸张大小</span><select id="pdPaper">
+          <option value="A4">A4</option><option value="A3">A3</option><option value="A5">A5</option><option value="B5">B5</option>
+          <option value="Letter">Letter</option><option value="Legal">Legal</option></select></div>
+        <div class="pr-row"><span class="pr-k">纸张方向</span>
+          <label><input type="radio" name="pdOrient" value="auto" checked> 自动横向/纵向</label>
+          <label><input type="radio" name="pdOrient" value="portrait"> 纵向</label>
+          <label><input type="radio" name="pdOrient" value="landscape"> 横向</label></div>
+      </div>
+      <div class="pr-prev">
+        <div class="pr-sec">预览</div>
+        <div class="pr-stage" id="pdStage"><canvas id="pdCanvas"></canvas></div>
+        <div class="pr-nav">
+          <button type="button" class="btn small icon" id="pdFirst" title="第一张">«</button>
+          <button type="button" class="btn small icon" id="pdPrev" title="上一张">‹</button>
+          <input type="text" id="pdSheet" value="1"><span>/</span><span id="pdSheets">1</span>
+          <button type="button" class="btn small icon" id="pdNext" title="下一张">›</button>
+          <button type="button" class="btn small icon" id="pdLast" title="最后一张">»</button>
+        </div>
+      </div>
     </div>
-    <div class="pd-group">
-      <label><input type="checkbox" id="pdAutoRot" checked> 横向页面自动旋转，铺满纸张</label>
-    </div>
-    <div class="pd-note">打印机、纸张大小、份数和双面打印，在下一步的系统打印窗口里选择。</div>
-    <div class="pd-progress" id="pdProgress"></div>
-    <div class="pd-actions">
-      <button class="btn" id="pdCancel">取消</button>
+    <div class="pr-foot">
+      <div class="pd-progress" id="pdProgress"></div>
+      <button class="btn" id="pdCancel">关闭</button>
       <button class="btn primary" id="pdGo">打印</button>
     </div>
   </div>
@@ -1129,8 +1211,11 @@ const pathOf = (file) => { try { return (window.electronAPI && window.electronAP
 
 // Loads a PDF with pdf.js. A password-protected one asks for its password (again after a wrong one).
 // result: { doc, password }, or null when the password dialog is cancelled. pw.value holds what was typed.
+// cMapUrl: text in a font the file doesn't carry (SimSun on Chinese forms, for instance) is coded with
+// Adobe's character tables; without them pdf.js draws nothing for that text.
+const CMAP_URL = new URL('vendor/cmaps/', location.href).href;
 function loadPdf(params, name, pw = { value: params.password || '' }) {
-  const task = pdfjsLib.getDocument(params);
+  const task = pdfjsLib.getDocument({ cMapUrl: CMAP_URL, cMapPacked: true, ...params });
   let cancelled = false;
   task.onPassword = (update, reason) => {
     askPassword(name, reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD).then((typed) => {
@@ -3657,11 +3742,19 @@ function escapeHtml(s) {
 }
 
 /* ---------------- Print ---------------- */
-// The pages chosen here go to the system print window (printer, paper, copies and duplex are chosen there): as a PDF
-// of just those pages (printPdfBytes), or as pictures of them where that cannot be.
+// 打印 is laid out like WPS's print window: the printer, copies, grey, which pages, how they sit on the paper (one per
+// sheet, several per sheet, a booklet), the paper, and a preview of each sheet. The sheets are made as a PDF
+// (printPdfBytes) that goes to the chosen printer through Chromium's own PDF printing, so text and lines reach it as
+// text and lines; with no printer list, Windows' print window opens instead.
 let printJob = null;
 let printCancelled = false;
 let printBusy = false;
+let printClosed = null;                 // resolves openPrintDialog's promise when the window closes
+let printers = null;                    // [{ name, displayName, isDefault }], asked for once
+const PAPERS = { A4: [595.28, 841.89], A3: [841.89, 1190.55], A5: [419.53, 595.28], B5: [515.91, 728.5], Letter: [612, 792], Legal: [612, 1008] };
+const PRINT_MARGIN = 12;                // pt, about the edge most printers cannot print on (适合打印边距 keeps inside it)
+const PRINT_GAP = 8;                    // pt between pages on one sheet
+const PRINT_PREFS = 'printPrefs';       // the printer, paper and the like, as last used
 
 function currentPrintSource() {
   if (state.mode === 'merge') {
@@ -3689,15 +3782,35 @@ function updatePrintBtn() {
   $('#printBtn').disabled = state.mode === 'merge' ? !org.pages.length : !state.pdfDoc;
 }
 
+// Fills the printer list once: Windows' default printer first chosen, unless another was used last time.
+async function loadPrinters() {
+  if (!printers) {
+    try { printers = (window.electronAPI && window.electronAPI.printers) ? await window.electronAPI.printers() : []; } catch { printers = []; }
+  }
+  const sel = $('#pdPrinter');
+  const last = (readPrintPrefs().printer) || '';
+  sel.innerHTML = '';
+  for (const p of printers) sel.add(new Option(p.displayName || p.name, p.name));
+  if (!printers.length) sel.add(new Option(t('Windows 打印窗口'), ''));
+  const pick = printers.find((p) => p.name === last) || printers.find((p) => p.isDefault) || printers[0];
+  if (pick) sel.value = pick.name;
+  $('#pdProps').disabled = !printers.length;
+}
+function readPrintPrefs() { try { return JSON.parse(localStorage.getItem(PRINT_PREFS)) || {}; } catch { return {}; } }
+function savePrintPrefs(s) {
+  localStorage.setItem(PRINT_PREFS, JSON.stringify({ printer: s.printer, paper: s.paperName, scale: s.scale, orient: s.orient, gray: s.gray, duplex: s.duplex }));
+}
+
+// Opens 打印; the promise settles when the window closes (printed or not).
 function openPrintDialog(opts) {
   opts = opts && !(opts instanceof Event) ? opts : {};
-  if (printBusy) return;
-  if (!opts.job && !opts.asked && state.mode !== 'merge' && hasUnsaved(activeDoc())) { printUnsaved(opts); return; }
+  if (printBusy) return Promise.resolve();
+  if (!opts.job && !opts.asked && state.mode !== 'merge' && hasUnsaved(activeDoc())) { printUnsaved(opts); return Promise.resolve(); }
   printJob = opts.job || currentPrintSource();
-  if (!printJob) return;
+  if (!printJob) return Promise.resolve();
   const n = printJob.pages.length;
   $('#pdFile').textContent = `${printJob.name} · ${t('共 {n} 页', { n })}`;
-  $('#pdAllCount').textContent = t('（{n} 页）', { n });
+  $('#pdAllCount').textContent = (LANG === 'zh' ? '' : ' ') + t('（{n} 页）', { n });
   const second = $('#pdSecond');
   const secondRadio = document.querySelector('input[name=pdRange][value=second]');
   if (printJob.merge) {
@@ -3710,22 +3823,72 @@ function openPrintDialog(opts) {
   }
   document.querySelector('input[name=pdRange][value=all]').checked = true;
   $('#pdCustom').value = '';
-  $('#pdProgress').textContent = '';
-  $('#pdGo').disabled = false;
   if (opts.pages) {
     document.querySelector('input[name=pdRange][value=custom]').checked = true;
     $('#pdCustom').value = opts.pages.join(',');
   } else if (opts.selection && !secondRadio.disabled) {
     secondRadio.checked = true;
   }
+  // what is chosen once per print: copies, pages, odd / even, order, the way; the rest as last time
+  const prefs = readPrintPrefs();
+  $('#pdCopies').value = 1;
+  $('#pdParity').value = 'all';
+  $('#pdReverse').checked = false;
+  setPrintMode('single');
+  $('#pdPaper').value = PAPERS[prefs.paper] ? prefs.paper : 'A4';
+  const radio = (name, v, dflt) => (document.querySelector(`input[name=${name}][value="${v}"]`) || document.querySelector(`input[name=${name}][value="${dflt}"]`)).checked = true;
+  radio('pdScale', prefs.scale, 'fit');
+  radio('pdOrient', prefs.orient, 'auto');
+  $('#pdGray').checked = !!prefs.gray;
+  $('#pdDuplex').checked = !!prefs.duplex;
+  $('#pdProgress').textContent = '';
+  $('#pdGo').disabled = false;
+  pvIndex = 0;
   $('#printDlg').hidden = false;
   $('#pdGo').focus();
+  const closed = new Promise((resolve) => { printClosed = resolve; });
+  loadPrinters().then(refreshPrintPreview);
+  return closed;
+}
+function hidePrintDialog() {
+  $('#printDlg').hidden = true;
+  pvToken++;
+  if (printClosed) { printClosed(); printClosed = null; }
 }
 function closePrintDialog() {
   if (printBusy) { printCancelled = true; return; }
-  $('#printDlg').hidden = true;
+  hidePrintDialog();
 }
 
+function setPrintMode(mode) {
+  for (const b of document.querySelectorAll('#pdMode button')) b.classList.toggle('on', b.dataset.mode === mode);
+  $('#pdSingle').hidden = mode !== 'single';
+  $('#pdNup').hidden = mode !== 'nup';
+  $('#pdBooklet').hidden = mode !== 'booklet';
+}
+function printSettings() {
+  const radio = (name) => document.querySelector(`input[name=${name}]:checked`).value;
+  const mode = $('#pdMode .on').dataset.mode;
+  return {
+    mode,
+    scale: radio('pdScale'),
+    pct: Math.min(400, Math.max(10, parseFloat($('#pdPct').value) || 100)),
+    perSheet: +$('#pdPerSheet').value,
+    order: $('#pdOrder').value,
+    border: $('#pdBorder').checked,
+    paperName: $('#pdPaper').value,
+    paper: PAPERS[$('#pdPaper').value] || PAPERS.A4,
+    orient: radio('pdOrient'),
+    parity: mode === 'booklet' ? 'all' : $('#pdParity').value,
+    reverse: mode !== 'booklet' && $('#pdReverse').checked,
+    duplex: mode === 'booklet' || $('#pdDuplex').checked,
+    gray: $('#pdGray').checked,
+    copies: Math.min(999, Math.max(1, parseInt($('#pdCopies').value, 10) || 1)),
+    printer: $('#pdPrinter').value,
+  };
+}
+
+// The pages of 页面范围, as chosen (a page may come twice in 页码选择).
 function selectedPrintPages() {
   const all = printJob.pages;
   const mode = document.querySelector('input[name=pdRange]:checked').value;
@@ -3736,96 +3899,339 @@ function selectedPrintPages() {
   const set = parseRanges($('#pdCustom').value, all.length);
   return [...set].sort((a, b) => a - b).map(i => all[i - 1]);
 }
+// …and of those, the odd or even ones when asked (by page number).
+function printList(s) {
+  const list = selectedPrintPages();
+  if (s.parity === 'all') return list;
+  const num = new Map(printJob.pages.map((p, i) => [p, i + 1]));
+  return list.filter((p) => num.get(p) % 2 === (s.parity === 'odd' ? 1 : 0));
+}
 
-// Pages print as they are in the file, as WPS and Acrobat print them: a PDF of just these pages, turned as shown, goes
-// to Chromium's own PDF printing, which sends text and lines to the printer as text and lines (pictures of the pages
-// came out grey and dotted on laser printers). Pages print at their own size; one larger than A4 is shrunk to fit A4,
-// and a picture fills A4. Where this cannot be (a PDF pdf-lib cannot read) it throws, and the pages print as pictures.
-const A4 = [595.28, 841.89];
-async function printPdfBytes(list, autoRotate) {
+// The sheets: which pages go on each, in print order. A booklet's sheets come in pairs (front, back), each with two
+// pages, ordered so that the folded stack reads 1, 2, 3…; blank places are null.
+function planSheets(list, s) {
+  let sheets;
+  if (s.mode === 'single') sheets = list.map((it) => [it]);
+  else if (s.mode === 'nup') {
+    sheets = [];
+    for (let i = 0; i < list.length; i += s.perSheet) sheets.push(list.slice(i, i + s.perSheet));
+  } else {
+    const n = Math.ceil(list.length / 4) * 4, at = (i) => list[i] || null;
+    sheets = [];
+    for (let k = 0; k < n / 4; k++) sheets.push([at(n - 1 - 2 * k), at(2 * k)], [at(2 * k + 1), at(n - 2 - 2 * k)]);
+  }
+  return s.reverse ? sheets.reverse() : sheets;
+}
+
+// A page's size as shown (its turn counted), in pt.
+const printSizes = new WeakMap();
+async function shownSize(it) {
+  if (!printSizes.has(it)) {
+    const page = await it.doc.getPage(it.num);
+    const [x0, y0, x1, y1] = page.view;
+    const rot = (((page.rotate + it.rot) % 360) + 360) % 360;
+    printSizes.set(it, { w: rot % 180 ? y1 - y0 : x1 - x0, h: rot % 180 ? x1 - x0 : y1 - y0, rot });
+  }
+  return printSizes.get(it);
+}
+
+// Where each page of a sheet goes. The sheet is W × H pt as read (landscape when land), top-left origin; each place
+// is the page as shown, scaled by k, at x, y. Landscape sheets are printed turned onto the paper (printPdfBytes).
+async function placeSheet(sheet, s) {
+  const sizes = await Promise.all(sheet.map((it) => it && shownSize(it)));
+  const [P0, P1] = s.paper;
+  const M = PRINT_MARGIN, G = PRINT_GAP;
+  if (s.mode === 'single') {
+    const z = sizes[0];
+    const land = s.orient === 'auto' ? z.w > z.h : s.orient === 'landscape';
+    const [W, H] = land ? [P1, P0] : [P0, P1];
+    const fit = Math.min((W - 2 * M) / z.w, (H - 2 * M) / z.h);
+    const k = { fit, actual: 1, shrink: Math.min(1, fit), custom: s.pct / 100 }[s.scale] || fit;
+    const w = z.w * k, h = z.h * k;
+    return { W, H, land, border: false, places: [{ it: sheet[0], x: (W - w) / 2, y: (H - h) / 2, w, h, k, rot: z.rot }] };
+  }
+  // several on a sheet: a grid of equal cells, the sheet turned and the grid chosen so the pages come out largest
+  const n = s.mode === 'booklet' ? 2 : s.perSheet;
+  const ref = sizes.find(Boolean) || { w: P0, h: P1 };
+  const lands = s.mode === 'booklet' ? [true] : s.orient === 'auto' ? [false, true] : [s.orient === 'landscape'];
+  let best = null;
+  for (const land of lands) {
+    const [W, H] = land ? [P1, P0] : [P0, P1];
+    for (let c = 1; c <= n; c++) {
+      if (n % c || (s.mode === 'booklet' && c !== 2)) continue;
+      const r = n / c;
+      const cw = (W - 2 * M - (c - 1) * G) / c, ch = (H - 2 * M - (r - 1) * G) / r;
+      const k = Math.min(cw / ref.w, ch / ref.h);
+      if (!best || k > best.k + 1e-6) best = { k, land, W, H, c, r, cw, ch };
+    }
+  }
+  const { W, H, land, c, r, cw, ch } = best;
+  const byCols = s.mode === 'nup' && s.order === 'cols';
+  const places = [];
+  sheet.forEach((it, i) => {
+    if (!it) return;
+    const z = sizes[i];
+    const col = byCols ? Math.floor(i / r) : i % c, row = byCols ? i % r : Math.floor(i / c);
+    const k = Math.min(cw / z.w, ch / z.h), w = z.w * k, h = z.h * k;
+    places.push({ it, x: M + col * (cw + G) + (cw - w) / 2, y: M + row * (ch + G) + (ch - h) / 2, w, h, k, rot: z.rot });
+  });
+  return { W, H, land, border: s.mode === 'nup' && s.border, places };
+}
+
+// A picture of a sheet, z pixels per pt (the preview; and the pages as pictures where the PDF way cannot be).
+async function drawSheet(sheet, z, alive = () => true) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(sheet.W * z));
+  canvas.height = Math.max(1, Math.round(sheet.H * z));
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  for (const p of sheet.places) {
+    const page = await p.it.doc.getPage(p.it.num);
+    if (!alive()) break;
+    const scale = p.it.doc.isImage ? Math.min(p.k * z, p.it.doc.maxScale) : p.k * z;
+    const vp = page.getViewport({ scale, rotation: p.rot });
+    const pc = document.createElement('canvas');
+    pc.width = Math.max(1, Math.round(vp.width));
+    pc.height = Math.max(1, Math.round(vp.height));
+    const pctx = pc.getContext('2d');
+    pctx.fillStyle = '#fff';
+    pctx.fillRect(0, 0, pc.width, pc.height);
+    await page.render({ canvasContext: pctx, viewport: vp }).promise;
+    ctx.drawImage(pc, p.x * z, p.y * z, p.w * z, p.h * z);
+    pc.width = pc.height = 0;
+    if (sheet.border) {
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = Math.max(1, 0.5 * z);
+      ctx.strokeRect(p.x * z, p.y * z, p.w * z, p.h * z);
+    }
+  }
+  return canvas;
+}
+
+// ---- the preview: one sheet at a time, redrawn whenever a setting changes
+let pvSheets = [];
+let pvIndex = 0;
+let pvToken = 0;
+function refreshPrintPreview() {
+  if ($('#printDlg').hidden) return;
+  const s = printSettings();
+  // a booklet is always two-sided, its order fixed
+  $('#pdDuplex').disabled = $('#pdParity').disabled = $('#pdReverse').disabled = s.mode === 'booklet';
+  if (s.mode === 'booklet') $('#pdDuplex').checked = true;
+  $('#pdPct').disabled = s.scale !== 'custom';
+  $('#pdCustom').classList.toggle('bad', document.querySelector('input[name=pdRange]:checked').value === 'custom' && !selectedPrintPages().length);
+  pvSheets = planSheets(printList(s), s);
+  pvIndex = Math.max(0, Math.min(pvIndex, pvSheets.length - 1));
+  drawPrintPreview();
+}
+async function drawPrintPreview() {
+  const token = ++pvToken;
+  const s = printSettings();
+  const n = pvSheets.length;
+  $('#pdSheets').textContent = n;
+  $('#pdSheet').value = n ? pvIndex + 1 : 0;
+  $('#pdFirst').disabled = $('#pdPrev').disabled = pvIndex <= 0;
+  $('#pdLast').disabled = $('#pdNext').disabled = pvIndex >= n - 1;
+  $('#pdStage').classList.toggle('gray', s.gray);
+  const shown = $('#pdCanvas');
+  if (!n) { shown.width = shown.height = 0; shown.style.width = shown.style.height = '0'; return; }
+  try {
+    const sheet = await placeSheet(pvSheets[pvIndex], s);
+    if (token !== pvToken) return;
+    const box = $('#pdStage');
+    const z = Math.min((box.clientWidth - 24) / sheet.W, (box.clientHeight - 24) / sheet.H);
+    const dpr = window.devicePixelRatio || 1;
+    const pic = await drawSheet(sheet, z * dpr, () => token === pvToken);
+    if (token !== pvToken) return;
+    shown.width = pic.width;
+    shown.height = pic.height;
+    shown.getContext('2d').drawImage(pic, 0, 0);
+    shown.style.width = `${pic.width / dpr}px`;
+    shown.style.height = `${pic.height / dpr}px`;
+    pic.width = pic.height = 0;
+  } catch (err) {
+    console.warn('print preview', err);
+  }
+}
+function showPreviewSheet(i) {
+  pvIndex = Math.max(0, Math.min(i, pvSheets.length - 1));
+  drawPrintPreview();
+}
+
+// Turns an annotation's look into page content, as printing would show it (only those marked to print), so a page
+// drawn onto a sheet with others keeps its notes and filled-in fields.
+function flattenAnnots(doc, page) {
+  const { PDFName, PDFDict, PDFArray, PDFStream, PDFNumber, PDFRef, pushGraphicsState, popGraphicsState, concatTransformationMatrix, drawObject } = PDFLib;
+  const annots = page.node.Annots();
+  if (!annots) return;
+  const nums = (arr) => arr && arr.asArray().map((x) => { const v = doc.context.lookup(x); return v instanceof PDFNumber ? v.asNumber() : 0; });
+  const ops = [];
+  for (let i = 0; i < annots.size(); i++) {
+    const a = doc.context.lookup(annots.get(i));
+    if (!(a instanceof PDFDict)) continue;
+    const f = a.lookup(PDFName.of('F'));
+    const flags = f instanceof PDFNumber ? f.asNumber() : 0;
+    if (!(flags & 4) || (flags & 2)) continue;
+    const ap = a.lookup(PDFName.of('AP'));
+    if (!(ap instanceof PDFDict)) continue;
+    let ref = ap.get(PDFName.of('N'));
+    let look = ref && doc.context.lookup(ref);
+    if (look instanceof PDFDict) {                     // a field's looks by state: the one it is in
+      const as = a.lookup(PDFName.of('AS'));
+      ref = as ? look.get(as) : undefined;
+      look = ref && doc.context.lookup(ref);
+    }
+    if (!(look instanceof PDFStream)) continue;
+    if (!(ref instanceof PDFRef)) ref = doc.context.register(look);
+    const r = a.lookup(PDFName.of('Rect'));
+    const rect = r instanceof PDFArray ? nums(r) : null;
+    const bb = look.dict.lookup(PDFName.of('BBox')), mm = look.dict.lookup(PDFName.of('Matrix'));
+    const bbox = bb instanceof PDFArray ? nums(bb) : null;
+    if (!rect || rect.length !== 4 || !bbox || bbox.length !== 4) continue;
+    const m = mm instanceof PDFArray && mm.size() === 6 ? nums(mm) : [1, 0, 0, 1, 0, 0];
+    // the look's box after its own matrix is fitted onto Rect (PDF 32000-1, 12.5.5)
+    const pts = [[bbox[0], bbox[1]], [bbox[2], bbox[1]], [bbox[0], bbox[3]], [bbox[2], bbox[3]]]
+      .map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]);
+    const bx0 = Math.min(...pts.map((p) => p[0])), bx1 = Math.max(...pts.map((p) => p[0]));
+    const by0 = Math.min(...pts.map((p) => p[1])), by1 = Math.max(...pts.map((p) => p[1]));
+    const rx0 = Math.min(rect[0], rect[2]), rx1 = Math.max(rect[0], rect[2]);
+    const ry0 = Math.min(rect[1], rect[3]), ry1 = Math.max(rect[1], rect[3]);
+    const sx = bx1 > bx0 ? (rx1 - rx0) / (bx1 - bx0) : 1, sy = by1 > by0 ? (ry1 - ry0) / (by1 - by0) : 1;
+    const name = page.node.newXObject('GRAnnot', ref);
+    ops.push(pushGraphicsState(), concatTransformationMatrix(sx, 0, 0, sy, rx0 - bx0 * sx, ry0 - by0 * sy), drawObject(name), popGraphicsState());
+  }
+  if (ops.length) page.pushOperators(...ops);
+  page.node.delete(PDFName.of('Annots'));
+}
+
+// The sheets as a PDF, each the paper's size and upright on it (a landscape sheet is turned a quarter onto the paper,
+// so the printer never turns or scales anything itself). A page alone on its sheet is the page itself, scaled and
+// with its boxes set to the paper (its form fields and notes print as they are); pages sharing a sheet are drawn
+// onto it. Throws where pdf-lib cannot read a PDF; the pages then print as pictures.
+async function printPdfBytes(sheets) {
   await ensureLibs();
   const out = await PDFDocument.create();
   const srcs = new Map();                            // pdf.js document → its pages in print order (one may come twice)
-  for (const it of list) {
-    if (!srcs.has(it.doc)) srcs.set(it.doc, { pw: it.pw || '', idxs: [] });
-    srcs.get(it.doc).idxs.push(it.num - 1);
+  for (const sh of sheets) for (const p of sh.places) {
+    if (!srcs.has(p.it.doc)) srcs.set(p.it.doc, { pw: p.it.pw || '', idxs: [] });
+    srcs.get(p.it.doc).idxs.push(p.it.num - 1);
   }
   for (const [doc, s] of srcs) {
     const src = await PDFDocument.load(await plainBytes(doc, s.pw));
     s.copies = await out.copyPages(src, s.idxs);     // one copy per source keeps shared fonts and pictures once
   }
-  for (const it of list) {
-    const pg = srcs.get(it.doc).copies.shift();
-    let rot = (((pg.getRotation().angle + it.rot) % 360) + 360) % 360;
-    const box = pg.getCropBox();
-    let [w, h] = rot % 180 ? [box.height, box.width] : [box.width, box.height];
-    if (autoRotate && w > h) { rot = (rot + 90) % 360; [w, h] = [h, w]; }   // landscape on portrait paper: turned to fill it
-    pg.setRotation(degrees(rot));
-    const [pw, ph] = w > h ? [A4[1], A4[0]] : A4;
-    const f = Math.min(pw / w, ph / h);
-    if (f < 0.99 || (it.doc.isImage && f > 1.01)) pg.scale(f, f);
-    out.addPage(pg);
+  const take = (it) => srcs.get(it.doc).copies.shift();
+  for (const sh of sheets) {
+    if (sh.places.length === 1 && !sh.border && sh.single) {
+      const p = sh.places[0];
+      const pg = take(p.it);
+      const rot = (((pg.getRotation().angle + p.it.rot) % 360) + 360) % 360;
+      if (Math.abs(p.k - 1) > 1e-3) pg.scale(p.k, p.k);
+      const box = pg.getCropBox();
+      const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+      const [uw, uh] = rot % 180 ? [sh.H, sh.W] : [sh.W, sh.H];    // the sheet in the page's own (unturned) terms
+      pg.setMediaBox(cx - uw / 2, cy - uh / 2, uw, uh);
+      pg.setCropBox(cx - uw / 2, cy - uh / 2, uw, uh);
+      pg.setRotation(degrees(sh.land ? (rot + 90) % 360 : rot));
+      out.addPage(pg);
+      continue;
+    }
+    const page = out.addPage([sh.W, sh.H]);
+    for (const p of sh.places) {
+      const src = take(p.it);
+      flattenAnnots(out, src);
+      const b = src.getCropBox();
+      const emb = await out.embedPage(src, { left: b.x, bottom: b.y, right: b.x + b.width, top: b.y + b.height });
+      const ww = b.width * p.k, hh = b.height * p.k;           // as stored, scaled
+      const X = p.x, Y = sh.H - p.y - p.h;                      // the place's lower left corner
+      const [x, y] = { 0: [X, Y], 90: [X, Y + ww], 180: [X + ww, Y + hh], 270: [X + hh, Y] }[p.rot];
+      page.drawPage(emb, { x, y, xScale: p.k, yScale: p.k, rotate: degrees(-p.rot) });
+      if (sh.border) page.drawRectangle({ x: X, y: Y, width: p.w, height: p.h, borderColor: PDFLib.rgb(0, 0, 0), borderWidth: 0.5 });
+    }
+    if (sh.land) page.setRotation(degrees(90));
   }
   return out.save();
 }
 
-// The way used before, and still where the PDF way cannot be: pages drawn as pictures at 600 dpi, laid out one per
-// sheet with print CSS (a page larger than 8000 pixels a side is drawn a little coarser, for older PCs).
+// What the printer is asked for besides the pages.
+function printerOptions(s, sheets) {
+  const sizes = { A4: 'A4', A3: 'A3', A5: 'A5', Letter: 'Letter', Legal: 'Legal' };
+  const turned = sheets.length && sheets.every((sh) => sh.land);
+  return {
+    deviceName: s.printer || '',
+    copies: s.copies,
+    color: !s.gray,
+    // two-sided landscape sheets (and booklets) turn over on the short edge so the back is not upside down
+    duplexMode: !s.duplex ? 'simplex' : (s.mode === 'booklet' || turned) ? 'shortEdge' : 'longEdge',
+    pageSize: sizes[s.paperName] || { width: Math.round(s.paper[0] / 72 * 25400), height: Math.round(s.paper[1] / 72 * 25400) },
+  };
+}
+
+// The way used before, and still where the PDF way cannot be: the sheets drawn as pictures at 600 dpi, laid out
+// one per sheet with print CSS (a sheet larger than 8000 pixels a side is drawn a little coarser, for older PCs).
 const PRINT_DPI = 600;
 async function runPrint() {
-  const list = selectedPrintPages();
-  if (!list.length) { $('#pdProgress').textContent = t('请输入有效的页码，例如 1-3,5'); return; }
-  const dpi = PRINT_DPI;
-  const autoRotate = $('#pdAutoRot').checked;
-  if (window.electronAPI && window.electronAPI.printPdf) {
-    printBusy = true;
-    printCancelled = false;
-    $('#pdGo').disabled = true;
-    $('#pdProgress').textContent = t('正在准备打印…');
-    let r = null;
-    try {
-      const bytes = await printPdfBytes(list, autoRotate);
-      if (!printCancelled) {
-        $('#pdProgress').textContent = t('正在打开打印窗口…');
-        r = await window.electronAPI.printPdf(bytes, printJob.name);
-      }
-    } catch (err) {
-      console.warn('printing the PDF itself failed; printing pictures of the pages', err);
-    } finally {
-      printBusy = false;
-    }
-    if (printCancelled || (r && !r.unready)) { $('#printDlg').hidden = true; return; }
+  const s = printSettings();
+  const list = printList(s);
+  if (!list.length) {
+    $('#pdProgress').textContent = selectedPrintPages().length ? t('这个范围里没有要打印的页面') : t('请输入有效的页码，例如 1-3,5');
+    return;
   }
+  savePrintPrefs(s);
+  printBusy = true;
+  printCancelled = false;
+  $('#pdGo').disabled = true;
+  $('#pdProgress').textContent = t('正在准备打印…');
+  let sheets = [];
+  let r = null;
+  try {
+    for (const sh of planSheets(list, s)) sheets.push({ ...(await placeSheet(sh, s)), single: s.mode === 'single' });
+    if (window.electronAPI && window.electronAPI.printPdf && !printCancelled) {
+      try {
+        const bytes = await printPdfBytes(sheets);
+        if (!printCancelled) {
+          $('#pdProgress').textContent = s.printer ? t('正在发送到打印机…') : t('正在打开打印窗口…');
+          r = await window.electronAPI.printPdf(bytes, printJob.name, printerOptions(s, sheets));
+        }
+      } catch (err) {
+        console.warn('printing the PDF itself failed; printing pictures of the pages', err);
+      }
+    }
+  } finally {
+    printBusy = false;
+  }
+  if (r && !r.unready && !r.success && s.printer && !printCancelled) {    // the printer refused it: say so, stay open
+    $('#pdProgress').textContent = t('打印失败：') + (r.failureReason || '');
+    $('#pdGo').disabled = false;
+    return;
+  }
+  if (printCancelled || (r && !r.unready)) { hidePrintDialog(); return; }
   const area = $('#printArea');
   const urls = [];
   const imgs = [];
   printBusy = true;
-  printCancelled = false;
-  $('#pdGo').disabled = true;
   area.innerHTML = '';
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
   try {
-    for (let k = 0; k < list.length; k++) {
+    for (let k = 0; k < sheets.length; k++) {
       if (printCancelled) break;
-      $('#pdProgress').textContent = t('正在准备第 {i} / {n} 页…', { i: k + 1, n: list.length });
-      const it = list[k];
-      const page = await it.doc.getPage(it.num);
-      let rotation = (page.rotate + it.rot) % 360;
-      let base = page.getViewport({ scale: 1, rotation });
-      if (autoRotate && base.width > base.height) {   // landscape page on portrait paper: turn it to fill the sheet
-        rotation = (rotation + 90) % 360;
-        base = page.getViewport({ scale: 1, rotation });
+      $('#pdProgress').textContent = t('正在准备第 {i} / {n} 页…', { i: k + 1, n: sheets.length });
+      const sh = sheets[k];
+      const z = Math.min(PRINT_DPI / 72, 8000 / Math.max(sh.W, sh.H));
+      let pic = await drawSheet(sh, z);
+      if (sh.land) {                                    // upright on the paper, as in the PDF way
+        const turned = document.createElement('canvas');
+        turned.width = pic.height;
+        turned.height = pic.width;
+        const tctx = turned.getContext('2d');
+        tctx.translate(turned.width, 0);
+        tctx.rotate(Math.PI / 2);
+        tctx.drawImage(pic, 0, 0);
+        pic.width = pic.height = 0;
+        pic = turned;
       }
-      let scale = Math.min(dpi / 72, 8000 / Math.max(base.width, base.height));
-      if (it.doc.isImage) scale = Math.min(scale, it.doc.maxScale);
-      const vp = page.getViewport({ scale, rotation });
-      canvas.width = Math.round(vp.width);
-      canvas.height = Math.round(vp.height);
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: ctx, viewport: vp }).promise;
-      const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.94));
+      const blob = await new Promise(res => pic.toBlob(res, 'image/jpeg', 0.94));
+      pic.width = pic.height = 0;
       const url = URL.createObjectURL(blob);
       urls.push(url);
       const sheet = document.createElement('div');
@@ -3837,13 +4243,13 @@ async function runPrint() {
       area.appendChild(sheet);
       imgs.push(img);
     }
-    canvas.width = canvas.height = 0;
     if (printCancelled) return;
-    $('#pdProgress').textContent = t('正在打开打印窗口…');
+    $('#pdProgress').textContent = s.printer ? t('正在发送到打印机…') : t('正在打开打印窗口…');
     await Promise.all(imgs.map(im => im.decode().catch(() => {})));
     $('#printDlg').hidden = true;
-    if (window.electronAPI && window.electronAPI.print) await window.electronAPI.print();
+    if (window.electronAPI && window.electronAPI.print) await window.electronAPI.print(printerOptions(s, sheets));
     else window.print();
+    hidePrintDialog();
   } catch (err) {
     $('#printDlg').hidden = false;
     $('#pdProgress').textContent = t('打印失败：') + (err && err.message ? err.message : err);
@@ -3852,13 +4258,13 @@ async function runPrint() {
     printBusy = false;
     area.innerHTML = '';
     urls.forEach(u => URL.revokeObjectURL(u));
-    if (printCancelled) $('#printDlg').hidden = true;
+    if (printCancelled) hidePrintDialog();
   }
 }
 
-// 合并打印 from Explorer: the selected PDFs one after another, in the order Explorer lists them by name, straight to
-// Windows' print window (all pages, the print dialog's usual quality). They are not opened in tabs. A protected one
-// asks for its password; one that cannot be read, or whose password is not given, is left out and named afterwards.
+// 合并打印 from Explorer: the selected PDFs one after another, in the order Explorer lists them by name, in 打印
+// (all pages, landscape pages turned to fill the paper). They are not opened in tabs. A protected one asks for its
+// password; one that cannot be read, or whose password is not given, is left out and named afterwards.
 async function printFiles(files) {
   if (printBusy) return;
   const api = window.electronAPI;
@@ -3874,9 +4280,7 @@ async function printFiles(files) {
     }
     if (pages.length) {
       const n = docsToPrint.length;
-      openPrintDialog({ job: { name: t('合并打印 {n} 个文件', { n }), merge: false, pages, current: 1 } });
-      $('#pdAutoRot').checked = true;
-      await runPrint();
+      await openPrintDialog({ job: { name: t('合并打印 {n} 个文件', { n }), merge: false, pages, current: 1 } });
     }
     if (left.length) showMessage(t('有 {n} 个文件没有打印', { n: left.length }), t('这些文件打不开，或者没有输入密码：') + '\n' + left.join('\n'));
   } finally {
@@ -3886,10 +4290,27 @@ async function printFiles(files) {
 
 $('#printBtn').addEventListener('click', openPrintDialog);
 $('#pdCancel').addEventListener('click', closePrintDialog);
-$('#pdGo').addEventListener('click', runPrint);
-$('#pdCustom').addEventListener('focus', () => { document.querySelector('input[name=pdRange][value=custom]').checked = true; });
+$('#pdGo').addEventListener('click', () => runPrint());
+$('#pdCustom').addEventListener('focus', () => { document.querySelector('input[name=pdRange][value=custom]').checked = true; refreshPrintPreview(); });
 $('#pdCustom').addEventListener('keydown', (e) => { if (e.key === 'Enter') runPrint(); });
+$('#pdPct').addEventListener('focus', () => { document.querySelector('input[name=pdScale][value=custom]').checked = true; refreshPrintPreview(); });
 $('#printDlg').addEventListener('click', (e) => { if (e.target.id === 'printDlg') closePrintDialog(); });
+$('#printDlg').addEventListener('input', (e) => { if (!e.target.closest('.pr-nav')) refreshPrintPreview(); });
+$('#printDlg').addEventListener('change', (e) => { if (!e.target.closest('.pr-nav')) refreshPrintPreview(); });
+$('#pdMode').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-mode]');
+  if (!b) return;
+  setPrintMode(b.dataset.mode);
+  pvIndex = 0;
+  refreshPrintPreview();
+});
+$('#pdFirst').addEventListener('click', () => showPreviewSheet(0));
+$('#pdPrev').addEventListener('click', () => showPreviewSheet(pvIndex - 1));
+$('#pdNext').addEventListener('click', () => showPreviewSheet(pvIndex + 1));
+$('#pdLast').addEventListener('click', () => showPreviewSheet(pvSheets.length - 1));
+$('#pdSheet').addEventListener('change', () => showPreviewSheet((parseInt($('#pdSheet').value, 10) || 1) - 1));
+$('#pdStage').addEventListener('wheel', (e) => { e.preventDefault(); showPreviewSheet(pvIndex + (e.deltaY > 0 ? 1 : -1)); }, { passive: false });
+$('#pdProps').addEventListener('click', () => { if ($('#pdPrinter').value && window.electronAPI.printerProps) window.electronAPI.printerProps($('#pdPrinter').value); });
 
 // Ctrl+P print, Ctrl+O open — captured first so no other shortcut handler sees them.
 document.addEventListener('keydown', (e) => {

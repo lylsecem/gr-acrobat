@@ -18,7 +18,7 @@ SCAN = '''() => {
   const clean = (s) => s.replace(/龙禹良|中文/g, '');
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n; (n = walk.nextNode());) {
-    if (n.parentElement.closest('script, style')) continue;
+    if (n.parentElement.closest('script, style, [data-no-i18n]')) continue;   // e.g. printer names, as Windows has them
     const v = clean(n.nodeValue); if (HAN.test(v)) found.add(v.trim());
   }
   for (const el of document.querySelectorAll('[title], [placeholder], [aria-label]'))

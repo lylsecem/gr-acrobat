@@ -4,6 +4,7 @@
 #   doc2.pdf          3 text pages, "DOC2 PAGE n" under a green band
 #   broken.pdf        the first 600 bytes of doc1.pdf;  notpdf.pdf  text with a .pdf name
 #   landscape.pdf     2 landscape pages
+#   cidfont.pdf       text in a font the file doesn't carry (STSong-Light, UniGB-UCS2-H): drawn only with Adobe's tables
 #   scan_*.pdf        pictures of printed Chinese, English and Thai text, for text recognition (one stored turned,
 #                     one with its page box away from 0,0)
 #   pw/               the same 3 pages with different protections (password 1234 unless noted), see protected()
@@ -19,6 +20,7 @@ from pypdf import PdfWriter, Transformation
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
@@ -62,6 +64,15 @@ def text_pdf(path, label, n, band, size=A4):
         for k in range(30):                          # body lines, so the page is not empty below
             c.drawString(60, h - 260 - k * 18, f'{label} line {k + 1} of page {i}.')
         c.showPage()
+    c.save()
+
+
+def cid_pdf(path):
+    pdfmetrics.registerFont(UnicodeCIDFont('STSong-Light'))
+    c = canvas.Canvas(str(path), pagesize=A4)
+    c.setFont('STSong-Light', 36)
+    for i, line in enumerate(['JIANGSU SHEN LI', '江苏 测试 CID 12345', 'DEC. 08, 2026']):
+        c.drawString(60, 700 - i * 60, line)
     c.save()
 
 
@@ -175,6 +186,7 @@ def main():
     (OUT / 'broken.pdf').write_bytes((OUT / 'doc1.pdf').read_bytes()[:600])
     (OUT / 'notpdf.pdf').write_text('This is not a PDF.\n' * 20)
     text_pdf(OUT / 'landscape.pdf', 'LANDSCAPE', 2, '#bf5f1f', landscape(A4))
+    cid_pdf(OUT / 'cidfont.pdf')
     scans(OUT)
     protected(OUT)
     shutil.copy(OUT / 'pw' / 'pw_aes256.pdf', OUT / 'locked.pdf')
