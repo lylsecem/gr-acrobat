@@ -110,7 +110,7 @@ with display(), sync_playwright() as pw:
         check('ctrl_shift_tab_goes_back', tabs()[-1] == 'wide.pdf*', tabs())
         pg.click('.doc-tab >> nth=1', button='right'); pg.wait_for_timeout(150)
         items = ev('[...document.querySelectorAll(".ctx .ctx-item span")].map(b => b.textContent)')
-        check('tab_menu', items == ['关闭', '关闭其他文档', '全部关闭'], items)
+        check('tab_menu', items == ['在新窗口中打开', '关闭', '关闭其他文档', '全部关闭'], items)   # (the first: test_new_window)
         pg.keyboard.press('Escape')
 
         # ---- 把第 n 页导出为图片 (the thumbnail menu): a picture beside the document, never over another

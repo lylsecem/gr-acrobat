@@ -28,11 +28,15 @@ function serveApp() {
   });
 }
 
+// Each window shows the whole program. A document tab dragged out of a window (查看, as in WPS) opens in a window of
+// its own; mainWindow gets the files opened from Explorer and, in resident mode, hides instead of closing.
 let mainWindow = null;
 let tray = null;
 let quitting = false;
-let rendererReady = false;
-const pendingLaunches = [];                        // launches that arrived before the page was ready
+// Every window, the most recently used last: { ready (its page asked for its launches), pending (launches that
+// arrived before), unsaved (批注 not saved yet in it), quitAfterAsk, timer (watchPending) }
+const wins = new Map();
+const recOf = (wc) => wins.get(BrowserWindow.fromWebContents(wc));
 
 /* ---------- Settings (userData/settings.json) ---------- */
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
@@ -223,37 +227,76 @@ function flush() {
   batch = null;
   const launch = { action, files: describe([...new Set(files)]) };
   if (!launch.files.length) return;
-  if (rendererReady && mainWindow) mainWindow.webContents.send('launch', launch);
-  else { pendingLaunches.push(launch); watchPending(); }
-  showWindow();
+  const fresh = !mainWindow;
+  if (fresh) createWindow({ show: true });
+  deliver(mainWindow, launch);
+  if (!fresh) showWindow();
+}
+// To the window's page now, or when it is ready (app:ready).
+function deliver(win, launch) {
+  const r = wins.get(win);
+  if (r.ready) win.webContents.send('launch', launch);
+  else { r.pending.push(launch); watchPending(win); }
 }
 // A launch must never wait for good: if the page has finished loading and still hasn't asked for its launches
 // 20 s later, it is stuck, and it is loaded again.
-let pendingTimer = null;
-function watchPending() {
-  if (pendingTimer) return;
-  pendingTimer = setTimeout(() => {
-    pendingTimer = null;
-    if (rendererReady || !pendingLaunches.length || !mainWindow || mainWindow.isDestroyed()) return;
-    if (mainWindow.webContents.isLoading()) { watchPending(); return; }
+function watchPending(win) {
+  const r = wins.get(win);
+  if (!r || r.timer) return;
+  r.timer = setTimeout(() => {
+    r.timer = null;
+    if (r.ready || !r.pending.length || win.isDestroyed()) return;
+    if (win.webContents.isLoading()) { watchPending(win); return; }
     perf('page never ready: loaded again');
-    mainWindow.webContents.reload();
-    watchPending();
+    win.webContents.reload();
+    watchPending(win);
   }, 20000);
 }
 
-ipcMain.handle('app:ready', () => {
-  rendererReady = true;
+ipcMain.handle('app:ready', (e) => {
+  const r = recOf(e.sender);
+  if (!r) return [];
+  r.ready = true;
   perf('page ready');
-  return pendingLaunches.splice(0);
+  return r.pending.splice(0);
 });
 ipcMain.on('perf', (_e, label) => perf(label));
-// 批注 not saved yet in the page: closing the window (or quitting) asks it first, and closes only on its answer.
-let unsaved = false, quitAfterAsk = false;
-ipcMain.on('app:unsaved', (_e, on) => { unsaved = !!on; });
-ipcMain.on('app:close-anyway', () => {
-  unsaved = false;
-  if (quitAfterAsk) { quitAfterAsk = false; app.quit(); } else if (mainWindow) mainWindow.close();
+// 批注 not saved yet in a window's page: closing that window (or quitting) asks it first, and closes only on its answer.
+ipcMain.on('app:unsaved', (e, on) => { const r = recOf(e.sender); if (r) r.unsaved = !!on; });
+ipcMain.on('app:close-anyway', (e) => {
+  const win = BrowserWindow.fromWebContents(e.sender), r = wins.get(win);
+  if (!r) return;
+  r.unsaved = false;
+  if (r.quitAfterAsk) { r.quitAfterAsk = false; app.quit(); } else win.close();
+});
+// 查看: a document tab dragged out of a window opens in a window of its own, as in WPS, so two documents can sit side by
+// side. at: the point on the screen where the tab was let go, and grab: that point in the page, so the new window's tab
+// lands under the mouse; without them (the tab's right-click menu) the window opens a little below the first one. A
+// file the program may read is opened there from disk (as fast as a double-click); any other is sent as its bytes, which
+// the page is asked for first ({ needBytes }). page: the page it was showing; password: a protected PDF's, not asked again.
+ipcMain.handle('win:new', (e, o) => {
+  o = o || {};
+  const known = typeof o.path === 'string' && allowed.has(o.path) && describe([o.path])[0];
+  if (!known && !(o.bytes instanceof Uint8Array)) return { needBytes: true };
+  const file = known || { path: isDocPath(o.path) ? o.path : null, name: String(o.name || ''), size: o.bytes.length, bytes: o.bytes };
+  file.page = Math.max(1, Math.floor(Number(o.page)) || 1);
+  file.password = typeof o.password === 'string' ? o.password : '';
+  const src = BrowserWindow.fromWebContents(e.sender);
+  const was = src ? src.getNormalBounds() : { x: 80, y: 60, width: 1320, height: 880 };
+  const num = (v) => (Number.isFinite(v) ? Math.round(v) : null);
+  const at = o.at && num(o.at.x) !== null && num(o.at.y) !== null ? { x: num(o.at.x), y: num(o.at.y) } : null;
+  const grab = { x: num(o.grab && o.grab.x) || 0, y: num(o.grab && o.grab.y) || 0 };
+  const area = require('electron').screen.getDisplayNearestPoint(at || { x: was.x + 40, y: was.y + 40 }).workArea;
+  const width = Math.min(was.width, area.width), height = Math.min(was.height, area.height);
+  const win = createWindow({ show: true, bounds: { width, height } });
+  const frame = win.getBounds(), inner = win.getContentBounds();   // the title bar and borders around the page
+  let x = at ? at.x - grab.x - (inner.x - frame.x) : was.x + 40;
+  let y = at ? at.y - grab.y - (inner.y - frame.y) : was.y + 40;
+  x = Math.max(area.x, Math.min(x, area.x + area.width - width));   // all of it on the screen
+  y = Math.max(area.y, Math.min(y, area.y + area.height - height));
+  win.setBounds({ x, y, width, height });
+  deliver(win, { action: 'open', files: [file] });
+  return { ok: true };
 });
 ipcMain.handle('settings:get', () => ({
   resident: residentEnabled(), platform: process.platform, version: app.getVersion(), ocr: ocrInstalled(),
@@ -474,11 +517,12 @@ const testAnswer = (key) => {
 };
 const startIn = (p) => (typeof p === 'string' && path.isAbsolute(p) ? p : undefined);
 // The chosen path, or null when the window was cancelled.
-ipcMain.handle('convert:pdf-path', async (_e, suggested) => {
+// The windows belong to the program window that asked (another may be hidden: resident mode).
+ipcMain.handle('convert:pdf-path', async (e, suggested) => {
   let file;
   if (process.env.GR_TEST_DIALOGS) file = testAnswer('save');
   else {
-    const r = await dialog.showSaveDialog(mainWindow, { title: mt('保存 PDF'), defaultPath: startIn(suggested),
+    const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender) || mainWindow, { title: mt('保存 PDF'), defaultPath: startIn(suggested),
       filters: [{ name: 'PDF', extensions: ['pdf'] }] });
     file = r.canceled ? null : r.filePath;
   }
@@ -504,11 +548,11 @@ ipcMain.handle('convert:write-pdf', (_e, file, bytes) => {
   return { path: file, name: path.basename(file) };
 });
 // The chosen folder, or null when the window was cancelled.
-ipcMain.handle('convert:folder', async (_e, start) => {
+ipcMain.handle('convert:folder', async (e, start) => {
   let dir;
   if (process.env.GR_TEST_DIALOGS) dir = testAnswer('folder');
   else {
-    const r = await dialog.showOpenDialog(mainWindow, { title: mt('选择保存图片的文件夹'), defaultPath: startIn(start),
+    const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || mainWindow, { title: mt('选择保存图片的文件夹'), defaultPath: startIn(start),
       properties: ['openDirectory', 'createDirectory'] });
     dir = r.canceled ? null : r.filePaths[0];
   }
@@ -526,7 +570,7 @@ ipcMain.handle('convert:folder', async (_e, start) => {
 const UPDATE_URL = process.env.GR_UPDATE_URL || 'https://github.com/lylsecem/gr-acrobat/releases/latest/download/latest.json';
 const updateDir = () => path.join(app.getPath('temp'), 'GR Acrobat 更新');
 let update = null;                                  // { version, notes, file, ready, busy } once a newer version is out
-const sendUpdate = (msg) => { if (mainWindow) mainWindow.webContents.send('update', msg); };
+const sendUpdate = (msg) => { for (const w of wins.keys()) if (!w.isDestroyed()) w.webContents.send('update', msg); };
 function isNewer(a, b) {
   const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
   for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
@@ -670,10 +714,12 @@ ipcMain.handle('ocr:install', async (event) => {
 ipcMain.handle('ocr:remove', () => { fs.rmSync(ocrDir(), { recursive: true, force: true }); return ocrInstalled(); });
 
 /* ---------- Window and tray ---------- */
-function createWindow({ show }) {
-  mainWindow = new BrowserWindow({
+// bounds: the size of a window a tab was dragged into (win:new). The first window made is mainWindow.
+function createWindow({ show, bounds }) {
+  const win = new BrowserWindow({
     width: 1320,
     height: 880,
+    ...bounds,
     minWidth: 760,
     minHeight: 480,
     show: false,
@@ -688,40 +734,49 @@ function createWindow({ show }) {
       backgroundThrottling: false,                  // a pre-loaded hidden window stays ready
     },
   });
-  mainWindow.setMenuBarVisibility(false);
-  mainWindow.loadURL(`app://gr/index.html?lang=${lang}`);
-  mainWindow.once('ready-to-show', () => { perf('ready-to-show'); if (show) mainWindow.show(); });
-  mainWindow.on('close', (e) => {
-    if (unsaved && rendererReady) {
+  const r = { ready: false, pending: [], unsaved: false, quitAfterAsk: false, timer: null };
+  wins.set(win, r);
+  if (!mainWindow) mainWindow = win;
+  win.setMenuBarVisibility(false);
+  win.loadURL(`app://gr/index.html?lang=${lang}`);
+  win.once('ready-to-show', () => { perf('ready-to-show'); if (show) win.show(); });
+  win.on('focus', () => { wins.delete(win); wins.set(win, r); });   // the most recently used last
+  win.on('close', (e) => {
+    if (r.unsaved && r.ready) {
       e.preventDefault();
-      quitAfterAsk = quitting;                      // 退出 in the tray: quits after the answer
+      r.quitAfterAsk = quitting;                    // 退出 in the tray: quits after the answer
       quitting = false;
-      if (!mainWindow.isVisible()) mainWindow.show();
-      mainWindow.focus();
-      mainWindow.webContents.send('close-request');
+      if (!win.isVisible()) win.show();
+      win.focus();
+      win.webContents.send('close-request');
       return;
     }
-    // In resident mode closing hides the window; the tray's 退出 really quits. Hidden, the page starts afresh, as it
-    // would if the program had quit: no document, no 合并拆分 board, nothing half done comes back with the next file.
-    // Launches arriving meanwhile wait for the new page (app:ready).
-    if (!quitting && residentEnabled()) {
+    // In resident mode closing the main window hides it; the tray's 退出 really quits. Hidden, the page starts afresh,
+    // as it would if the program had quit: no document, no 合并拆分 board, nothing half done comes back with the next
+    // file. Launches arriving meanwhile wait for the new page (app:ready). A window a tab was dragged into just closes.
+    if (!quitting && win === mainWindow && residentEnabled()) {
       e.preventDefault();
-      mainWindow.hide();
-      rendererReady = false;
-      unsaved = false;
-      mainWindow.webContents.reload();
+      win.hide();
+      r.ready = false;
+      r.unsaved = false;
+      win.webContents.reload();
     }
   });
-  mainWindow.on('closed', () => { mainWindow = null; rendererReady = false; });
+  win.on('closed', () => {
+    wins.delete(win);
+    // The main window closed while another stays open: the most recently used one gets the files from now on.
+    if (win === mainWindow) mainWindow = [...wins.keys()].pop() || null;
+  });
   // A page that died (out of memory on an old PC, a graphics driver fault) left the window empty and deaf: files
   // opened afterwards brought up the window and nothing else. It starts afresh; launches wait for it (app:ready).
-  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+  win.webContents.on('render-process-gone', (_e, details) => {
     perf('page gone: ' + details.reason);
-    if (quitting || !mainWindow || mainWindow.isDestroyed()) return;
-    rendererReady = false;
-    unsaved = false;
-    mainWindow.webContents.reload();
+    if (quitting || win.isDestroyed()) return;
+    r.ready = false;
+    r.unsaved = false;
+    win.webContents.reload();
   });
+  return win;
 }
 function showWindow() {
   if (!mainWindow) { createWindow({ show: true }); return; }

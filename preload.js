@@ -29,6 +29,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   choosePdfPath: (suggested) => ipcRenderer.invoke('convert:pdf-path', suggested),
   writePdf: (file, bytes) => ipcRenderer.invoke('convert:write-pdf', file, bytes),
   chooseFolder: (start) => ipcRenderer.invoke('convert:folder', start),
+  // 查看: a document tab dragged out opens in a window of its own ({ path, name, password, page, at, grab, bytes? }):
+  // { ok }, or { needBytes } when the program may not read the file itself and wants its bytes
+  newWindow: (o) => ipcRenderer.invoke('win:new', o),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   // AI 识别: its settings (the key never comes back: hasKey only), saving them ({ provider, model, baseUrl, apiKey,
   // clearKey }), reading a picture (PNG bytes; model optional) and a connection test: { text } or { error }

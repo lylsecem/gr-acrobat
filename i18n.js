@@ -104,6 +104,9 @@ const TEXTS = {
   '打开文件（Ctrl+O）': ['Open files (Ctrl+O)', 'เปิดไฟล์ (Ctrl+O)'],
   '关闭其他文档': ['Close other documents', 'ปิดเอกสารอื่น'],
   '全部关闭': ['Close all', 'ปิดทั้งหมด'],
+  '在新窗口中打开': ['Open in a new window', 'เปิดในหน้าต่างใหม่'],
+  '松开鼠标，在新窗口中打开': ['Let go to open it in a new window', 'ปล่อยเมาส์เพื่อเปิดในหน้าต่างใหม่'],
+  '没能在新窗口中打开': ["Couldn't open it in a new window", 'เปิดในหน้าต่างใหม่ไม่ได้'],
 
   // ---- password-protected PDFs
   '这个 PDF 有密码保护': ['This PDF is password-protected', 'PDF นี้มีรหัสผ่าน'],
