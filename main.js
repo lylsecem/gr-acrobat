@@ -37,6 +37,7 @@ let quitting = false;
 // arrived before), unsaved (批注 not saved yet in it), quitAfterAsk, timer (watchPending) }
 const wins = new Map();
 const recOf = (wc) => wins.get(BrowserWindow.fromWebContents(wc));
+let spare = null, spareTimer = null;                // a window made ahead, hidden, for a tab being dragged (win:prepare)
 
 /* ---------- Settings (userData/settings.json) ---------- */
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
@@ -260,7 +261,10 @@ ipcMain.handle('app:ready', (e) => {
   perf('page ready');
   return r.pending.splice(0);
 });
-ipcMain.on('perf', (_e, label) => perf(label));
+ipcMain.on('perf', (e, label) => {
+  perf(label);
+  if (label === 'first page shown') showWithDoc(BrowserWindow.fromWebContents(e.sender));   // a window a tab went to (win:new)
+});
 // 批注 not saved yet in a window's page: closing that window (or quitting) asks it first, and closes only on its answer.
 ipcMain.on('app:unsaved', (e, on) => { const r = recOf(e.sender); if (r) r.unsaved = !!on; });
 ipcMain.on('app:close-anyway', (e) => {
@@ -274,6 +278,19 @@ ipcMain.on('app:close-anyway', (e) => {
 // lands under the mouse; without them (the tab's right-click menu) the window opens a little below the first one. A
 // file the program may read is opened there from disk (as fast as a double-click); any other is sent as its bytes, which
 // the page is asked for first ({ needBytes }). page: the page it was showing; password: a protected PDF's, not asked again.
+// As soon as a tab starts being dragged (or 在新窗口中打开 in its menu is pointed at) a window is made ahead, hidden, at the
+// dragging window's size: by the time the tab is let go its page has loaded, and win:new only puts it in place and shows
+// it with the document (otherwise the person waits for the page to load: a quarter of a second, more on an old PC).
+// Unused, it goes after a minute (memory, on old PCs).
+ipcMain.on('win:prepare', (e) => {
+  clearTimeout(spareTimer);
+  if (!spare || spare.isDestroyed()) {
+    const src = BrowserWindow.fromWebContents(e.sender);
+    const was = src ? src.getNormalBounds() : null;
+    spare = createWindow({ show: false, spare: true, bounds: was ? { width: was.width, height: was.height } : undefined });
+  }
+  spareTimer = setTimeout(() => { if (spare && !spare.isDestroyed()) spare.destroy(); }, 60000);
+});
 ipcMain.handle('win:new', (e, o) => {
   o = o || {};
   const known = typeof o.path === 'string' && allowed.has(o.path) && describe([o.path])[0];
@@ -288,16 +305,30 @@ ipcMain.handle('win:new', (e, o) => {
   const grab = { x: num(o.grab && o.grab.x) || 0, y: num(o.grab && o.grab.y) || 0 };
   const area = require('electron').screen.getDisplayNearestPoint(at || { x: was.x + 40, y: was.y + 40 }).workArea;
   const width = Math.min(was.width, area.width), height = Math.min(was.height, area.height);
-  const win = createWindow({ show: true, bounds: { width, height } });
+  let win = spare && !spare.isDestroyed() ? spare : null;          // the one made ahead (win:prepare)
+  if (win) { spare = null; clearTimeout(spareTimer); } else win = createWindow({ show: false, bounds: { width, height } });
   const frame = win.getBounds(), inner = win.getContentBounds();   // the title bar and borders around the page
   let x = at ? at.x - grab.x - (inner.x - frame.x) : was.x + 40;
   let y = at ? at.y - grab.y - (inner.y - frame.y) : was.y + 40;
   x = Math.max(area.x, Math.min(x, area.x + area.width - width));   // all of it on the screen
   y = Math.max(area.y, Math.min(y, area.y + area.height - height));
   win.setBounds({ x, y, width, height });
+  // On screen at once, but see-through until the document is drawn in it (the page's 'first page shown'): so the empty
+  // window never shows for a moment. Not hidden meanwhile: a hidden window's page doesn't draw (pdf.js draws in animation
+  // frames, which only a window on screen gets). If the document never comes (a file that won't open), a second at most.
+  wins.get(win).showOnDoc = true;
+  win.setOpacity(0);
+  win.show();
+  setTimeout(() => showWithDoc(win), 1000);
   deliver(win, { action: 'open', files: [file] });
   return { ok: true };
 });
+function showWithDoc(win) {
+  const r = win && wins.get(win);
+  if (!r || !r.showOnDoc || win.isDestroyed()) return;
+  r.showOnDoc = false;
+  win.setOpacity(1);
+}
 ipcMain.handle('settings:get', () => ({
   resident: residentEnabled(), platform: process.platform, version: app.getVersion(), ocr: ocrInstalled(),
   update: update && !update.busy ? { state: 'available', version: update.version, notes: update.notes } : null,
@@ -307,6 +338,7 @@ ipcMain.handle('settings:set-lang', (_e, value) => {
   if (!LANGS.includes(value)) return lang;
   lang = value;
   writeSettings({ lang });
+  if (spare && !spare.isDestroyed()) spare.destroy();   // made in the old language
   if (tray) updateTray(true);
   return lang;
 });
@@ -714,8 +746,9 @@ ipcMain.handle('ocr:install', async (event) => {
 ipcMain.handle('ocr:remove', () => { fs.rmSync(ocrDir(), { recursive: true, force: true }); return ocrInstalled(); });
 
 /* ---------- Window and tray ---------- */
-// bounds: the size of a window a tab was dragged into (win:new). The first window made is mainWindow.
-function createWindow({ show, bounds }) {
+// bounds: the size of a window a tab was dragged into (win:new). The first window made is mainWindow; the spare one made
+// ahead for a dragged tab (win:prepare) never is.
+function createWindow({ show, bounds, spare: isSpare }) {
   const win = new BrowserWindow({
     width: 1320,
     height: 880,
@@ -734,9 +767,10 @@ function createWindow({ show, bounds }) {
       backgroundThrottling: false,                  // a pre-loaded hidden window stays ready
     },
   });
-  const r = { ready: false, pending: [], unsaved: false, quitAfterAsk: false, timer: null };
+  // showOnDoc: a window a tab was dragged into, shown when the document is drawn in it (win:new)
+  const r = { ready: false, pending: [], unsaved: false, quitAfterAsk: false, timer: null, showOnDoc: false };
   wins.set(win, r);
-  if (!mainWindow) mainWindow = win;
+  if (!mainWindow && !isSpare) mainWindow = win;
   win.setMenuBarVisibility(false);
   win.loadURL(`app://gr/index.html?lang=${lang}`);
   win.once('ready-to-show', () => { perf('ready-to-show'); if (show) win.show(); });
@@ -764,8 +798,11 @@ function createWindow({ show, bounds }) {
   });
   win.on('closed', () => {
     wins.delete(win);
+    if (win === spare) spare = null;
     // The main window closed while another stays open: the most recently used one gets the files from now on.
-    if (win === mainWindow) mainWindow = [...wins.keys()].pop() || null;
+    if (win === mainWindow) mainWindow = [...wins.keys()].filter((w) => w !== spare).pop() || null;
+    // Only the hidden spare left: it goes too, so the program quits as it did (window-all-closed).
+    if (spare && wins.size === 1) spare.destroy();
   });
   // A page that died (out of memory on an old PC, a graphics driver fault) left the window empty and deaf: files
   // opened afterwards brought up the window and nothing else. It starts afresh; launches wait for it (app:ready).

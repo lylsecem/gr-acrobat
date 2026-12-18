@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 查看: a document tab dragged out opens in a window of its own ({ path, name, password, page, at, grab, bytes? }):
   // { ok }, or { needBytes } when the program may not read the file itself and wants its bytes
   newWindow: (o) => ipcRenderer.invoke('win:new', o),
+  // A tab has started being dragged: the window it may go to is made ahead, hidden, so it shows at once
+  prepareWindow: () => ipcRenderer.send('win:prepare'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   // AI 识别: its settings (the key never comes back: hasKey only), saving them ({ provider, model, baseUrl, apiKey,
   // clearKey }), reading a picture (PNG bytes; model optional) and a connection test: { text } or { error }

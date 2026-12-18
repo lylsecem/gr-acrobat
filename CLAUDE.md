@@ -88,4 +88,8 @@ npm run dist                          # 改了安装程序时：能编出来；�
 - 拖放时 dragleave 的 relatedTarget 常为空，用坐标判断是否真的离开。
 - Electron 31 起取文件路径用 `webUtils.getPathForFile`（preload 的 `pathOf`），不要用 `File.path`。
 - 文字识别：tesseract.js 的 `terminate()` 不会让等待中的任务失败，停止要靠 Promise.race。
+- `vendor/pdf.worker.min.js` 打过一个补丁（搜「GR Acrobat: CalRGB colour cache」）：CalRGB 颜色的图片每种颜色只换算一次。
+  ProcessOn 导出的整页大图 PDF 原来要 5 秒才画出来，补丁后 0.5 秒，画出的像素完全相同。升级 pdf.js 后要重新打，或确认新版已经不慢。
+- 隐藏的窗口里 pdf.js 不画页面（它在动画帧里画，隐藏窗口没有动画帧）；`backgroundThrottling: false` 时页面的
+  `document.visibilityState` 永远是 visible，不能用它判断窗口是否显示。所以拖出标签页时，事先建好的窗口先透明地显示，画完再变不透明。
 - 打印：页面用 pdf-lib 把要打的每张纸做成 PDF（每张都是纸的大小、竖着放；横向的纸整张转 90°），走 Chromium 自带的 PDF 查看器（隐藏窗口，`plugins: true`），选了打印机就 `silent` 直接打印：必须等查看器的 `loadProgress_` 到 100 再打印，否则打出空白页；`print()` 要对查看器自己的 webContents 调用，对外层窗口调用时打印完或取消都不会回调。升级 Electron 后跑 `test_print_pdf`，并在真机上点一次打印、取消。

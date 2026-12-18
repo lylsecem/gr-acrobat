@@ -1297,7 +1297,8 @@ async function plainBytes(doc, password) {
   return plainCopies.get(doc);
 }
 
-async function openPdfSource(params, name, path = null) {
+// page: the page to show first (a tab dragged out of another window opens at the page it was showing there, drawn once)
+async function openPdfSource(params, name, path = null, page = 1) {
   let opened = params.doc ? params : null;
   if (!opened) {
     try {
@@ -1311,7 +1312,7 @@ async function openPdfSource(params, name, path = null) {
   const { doc, password = '' } = opened;
   const open = path && docAt(path);                        // opened meanwhile, by another launch
   if (open) { doc.destroy(); return showDoc(open, 'view'); }
-  await addDoc({ doc, password, fileName: name, filePath: path });
+  await addDoc({ doc, password, fileName: name, filePath: path, currentPage: Math.min(Math.max(1, Math.floor(page) || 1), doc.numPages) });
   perfMark('first page shown');
   preloadLibsWhenIdle();
 }
@@ -1465,6 +1466,7 @@ document.addEventListener('pointermove', (e) => {
   if (!g.ghost) {
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) < 6) return;   // a click that shook a little
     $('#docTabs').setPointerCapture(e.pointerId);    // followed outside the window too (the bar stays; tabs are redrawn)
+    window.electronAPI.prepareWindow();               // the window it may go to is made now, so it shows at once
     g.tab.classList.add('dragging');
     g.ghost = document.createElement('div');
     g.ghost.className = 'tab-ghost';
@@ -4429,6 +4431,7 @@ function openCtx(x, y, items) {
     b.setAttribute('role', 'menuitem');
     b.innerHTML = `<span>${escapeHtml(it.label)}</span>${it.key ? `<kbd>${escapeHtml(it.key)}</kbd>` : ''}`;
     b.addEventListener('click', () => { closeCtx(); it.run(); });
+    if (it.hover) b.addEventListener('pointerenter', it.hover, { once: true });   // work to start before the click
     ctxEl.appendChild(b);
   }
   ctxEl.style.left = '0px'; ctxEl.style.top = '0px';
@@ -4546,7 +4549,8 @@ function docRowMenu(row) {
 }
 function tabMenu(d) {
   return tidy([
-    window.electronAPI && docs.length > 1 && { label: t('在新窗口中打开'), run: () => detachDoc(d) },   // as dragging it out
+    // As dragging it out; pointed at, the window is made ahead (as when a drag starts), so it shows at once
+    window.electronAPI && docs.length > 1 && { label: t('在新窗口中打开'), run: () => detachDoc(d), hover: () => window.electronAPI.prepareWindow() },
     '-',
     { label: t('关闭'), key: d.id === activeDocId ? 'Ctrl+W' : '', run: () => closeDoc(d) },
     docs.length > 1 && { label: t('关闭其他文档'), run: () => closeDocs(docs.filter((x) => x !== d)) },
@@ -4607,7 +4611,7 @@ async function openPdfFromDisk(f) {
   if (open) return showDoc(open, 'view');
   if (f.bytes) {                                     // a tab dragged out of another window, sent as its bytes (win:new)
     if (isImageName(f.name)) return openImage(new Blob([f.bytes]), f.name, f.path);
-    return openPdfSource({ data: f.bytes, password: f.password || '' }, f.name, f.path);
+    return openPdfSource({ data: f.bytes, password: f.password || '' }, f.name, f.path, f.page);
   }
   if (isImageName(f.name)) return openImage(new Blob([await api.readFile(f.path)]), f.name, f.path);
   // A password typed for the first way is not asked again; one that came with a dragged-out tab is not asked at all.
@@ -4629,10 +4633,10 @@ async function openPdfFromDisk(f) {
       ...(pw.value ? { password: pw.value } : {}) }, f.name, pw);
     const opened = await Promise.race([result, gaveUp]).catch(() => undefined);
     if (opened === null) return;                     // the password was not given
-    if (opened) return openPdfSource(opened, f.name, f.path);
+    if (opened) return openPdfSource(opened, f.name, f.path, f.page);
     task.destroy();
   }
-  return openPdfSource({ data: await api.readFile(f.path), password: pw.value }, f.name, f.path);
+  return openPdfSource({ data: await api.readFile(f.path), password: pw.value }, f.name, f.path, f.page);
 }
 async function handleLaunch({ action, files }) {
   const api = window.electronAPI;
@@ -4657,12 +4661,7 @@ async function handleLaunch({ action, files }) {
   } else if (action === 'printall') {
     await printFiles(files);
   } else if (action === 'open') {
-    for (const f of files) {
-      const before = docs.length;
-      await openPdfFromDisk(f);
-      // A tab dragged out of another window: at the page it was showing there.
-      if (f.page > 1 && docs.length > before) await renderMainPage(Math.min(f.page, state.numPages));
-    }
+    for (const f of files) await openPdfFromDisk(f);
   } else {
     await openPdfFromDisk(files[files.length - 1]);
     if (action === 'print') openPrintDialog();

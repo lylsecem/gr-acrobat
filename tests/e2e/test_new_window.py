@@ -38,6 +38,20 @@ def titled(pid, title):
     return found
 
 
+def shown(pid):
+    """The program's windows on screen (Windows)."""
+    u = ctypes.windll.user32
+    found = []
+    def each(hwnd, _):
+        owner = ctypes.c_ulong()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and u.IsWindowVisible(hwnd):
+            found.append(hwnd)
+        return True
+    u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(each), 0)
+    return found
+
+
 def close_titled(pid, title):
     """WM_CLOSE to the window with this title, as clicking its × does."""
     found = titled(pid, title)
@@ -59,6 +73,7 @@ with display(), sync_playwright() as pw:
         pg.wait_for_function('typeof state !== "undefined" && ' + drawn, timeout=30000)   # (the page may not have run yet)
         ev('() => { localStorage.setItem("ocrOffered", "1"); document.querySelector("#ocrCard").hidden = true; }')
         known = [pg]
+        first_hwnd = shown(app.proc.pid)[0] if WIN else None
 
         def new_page():
             """The window that just opened (its page)."""
@@ -74,7 +89,10 @@ with display(), sync_playwright() as pw:
             raise RuntimeError('no new window')
 
         def windows_open():
-            return len([x for c in b.contexts for x in c.pages if 'index.html' in x.url and not x.is_closed()])
+            """The windows with documents (not the one made ahead, hidden and empty, while a tab is dragged; its page
+            can't tell it is hidden: with backgroundThrottling off Electron always says visible)."""
+            return len([x for c in b.contexts for x in c.pages if 'index.html' in x.url and not x.is_closed()
+                        and x.evaluate('typeof docs !== "undefined" && docs.length > 0')])
 
         def centre(p, sel):
             return p.evaluate(f'(() => {{ const r = document.querySelector({sel!r}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()')
@@ -119,6 +137,12 @@ with display(), sync_playwright() as pw:
         pg.mouse.up(); pg.wait_for_timeout(500)
         check('let_go_on_the_bar_stays', [tabs(pg), windows_open(), ev('!document.querySelector(".tab-ghost")')] == [['report.pdf*', 'notes.pdf'], 1, True],
               [tabs(pg), windows_open()])
+        # the drag made the window it may go to ahead, hidden (so it shows at once when a tab is let go off the bar)
+        spare = [x for c in b.contexts for x in c.pages if 'index.html' in x.url and x not in known]
+        made = [x.evaluate('typeof docs !== "undefined" && docs.length') for x in spare]
+        check('window_made_ahead', made == [0], made)
+        if WIN:
+            check('window_made_ahead_hidden', not [h for h in shown(app.proc.pid) if h != first_hwnd])
 
         # ---- down onto the page: it says so, and opens in a new window at the page it was showing
         pg.mouse.move(x, y); pg.mouse.down()
@@ -132,6 +156,7 @@ with display(), sync_playwright() as pw:
         pg2.wait_for_function('state.currentPage === 4', timeout=10000)
         check('opens_in_new_window_at_its_page', pg2.evaluate('[docs.length, state.fileName, state.currentPage, state.numPages]') == [1, 'report.pdf', 4, 10],
               pg2.evaluate('[docs.length, state.fileName, state.currentPage, state.numPages]'))
+        check('it_is_the_one_made_ahead', pg2 is spare[0])
         pg.wait_for_function('docs.length === 1')
         check('left_the_first_window', [tabs(pg), ev('state.fileName')] == [['notes.pdf*'], 'notes.pdf'], tabs(pg))
         fits = pg2.evaluate('[screenX >= screen.availLeft - 16, screenY >= screen.availTop - 16, screenX + outerWidth <= screen.availLeft + screen.availWidth + 16, screenY + outerHeight <= screen.availTop + screen.availHeight + 16]')
