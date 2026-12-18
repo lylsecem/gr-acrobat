@@ -4,7 +4,8 @@
 # goes with its password (not asked again); a file picked in the page goes as its bytes. 批注 not saved are asked about
 # first (取消 keeps the tab). Files from Explorer still go to the first window. On Windows the windows are also closed as
 # their × does (WM_CLOSE): a new window just closes (asking first about its 批注) and the program goes on; with the first
-# window closed, the one left gets the next file.
+# window closed, the one left gets the next file. Also on Windows: all the window's own text is in fonts its CSS names, so
+# no window waits for Windows to search its fonts (font_searches).
 import ctypes, os, shutil, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -52,6 +53,41 @@ def shown(pid):
     return found
 
 
+GENERIC = {'system-ui': 'segoe ui', 'sans-serif': 'arial', 'serif': 'times new roman', 'monospace': 'consolas'}
+
+
+def font_searches(p):
+    """The window's own text drawn in a font its CSS doesn't name (Windows). Windows finds such a font by searching all
+    the installed ones when a window is first laid out: about 0.3 s before anything shows, at start and for each tab
+    dragged out (ไทย on the language buttons did this). A document's own text (the selectable text layer) is left out."""
+    cdp = p.context.new_cdp_session(p)
+    cdp.send('DOM.enable')
+    cdp.send('CSS.enable')
+    found = []
+    def visit(n):
+        """The fonts named in n and inside it. The fonts Chromium reports for an element include those of the elements in it,
+        so one is fine when named there. The program's own fonts (vendor/fonts) are never searched for."""
+        attrs = dict(zip(n.get('attributes', [])[::2], n.get('attributes', [])[1::2]))
+        if attrs.get('id') == 'textLayer':
+            return set()
+        named = set()
+        for c in n.get('children', []):
+            named |= visit(c)
+        if n.get('nodeType') != 1:
+            return named
+        style = {s['name']: s['value'] for s in cdp.send('CSS.getComputedStyleForNode', {'nodeId': n['nodeId']})['computedStyle']}
+        own = [f.strip().strip('"\'').lower() for f in style.get('font-family', '').split(',')]
+        named |= set(own) | {GENERIC[g] for g in own if g in GENERIC}
+        what = n['nodeName'].lower() + ''.join(f'[{k}={attrs[k]}]' for k in ('id', 'class', 'data-lang') if k in attrs)
+        for f in cdp.send('CSS.getPlatformFontsForNode', {'nodeId': n['nodeId']})['fonts']:
+            if not f.get('isCustomFont') and f['familyName'].lower() not in named:
+                found.append(f'{what}: {f["familyName"]}')
+        return named
+    visit(cdp.send('DOM.getDocument', {'depth': -1})['root'])
+    cdp.detach()
+    return found
+
+
 def close_titled(pid, title):
     """WM_CLOSE to the window with this title, as clicking its × does."""
     found = titled(pid, title)
@@ -74,6 +110,9 @@ with display(), sync_playwright() as pw:
         ev('() => { localStorage.setItem("ocrOffered", "1"); document.querySelector("#ocrCard").hidden = true; }')
         known = [pg]
         first_hwnd = shown(app.proc.pid)[0] if WIN else None
+        if WIN:
+            searched = font_searches(pg)
+            check('window_text_needs_no_font_search', not searched, searched[:5])
 
         def new_page():
             """The window that just opened (its page)."""

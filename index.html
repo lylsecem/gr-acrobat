@@ -603,6 +603,10 @@
     height: 24px; padding: 0 8px; border: 0; border-radius: var(--radius-chip);
     background: transparent; color: var(--muted); font-size: 12px; line-height: 24px; white-space: nowrap;
   }
+  /* ไทย in the Chinese and English interface: its Thai font named outright (Tahoma, the one Windows picks anyway), because
+     otherwise every window's first layout asks Windows which font has Thai letters, about 0.3 s before anything shows (at
+     start, and for each window a tab is dragged into). The Thai interface names Leelawadee UI already. */
+  html:not(:lang(th)) .lang-seg button[data-lang="th"] { font-family: 'IBM Plex Sans', Tahoma, var(--font-ui); }
   .lang-seg button:hover { color: var(--text); }
   .lang-seg button[aria-pressed="true"] { background: var(--sheet); color: var(--text); font-weight: 500; box-shadow: 0 0 0 1px var(--border); }
   .ocr-lang { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; font-size: 13px; color: var(--text); cursor: pointer; }

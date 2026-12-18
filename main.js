@@ -315,11 +315,12 @@ ipcMain.handle('win:new', (e, o) => {
   win.setBounds({ x, y, width, height });
   // On screen at once, but see-through until the document is drawn in it (the page's 'first page shown'): so the empty
   // window never shows for a moment. Not hidden meanwhile: a hidden window's page doesn't draw (pdf.js draws in animation
-  // frames, which only a window on screen gets). If the document never comes (a file that won't open), a second at most.
+  // frames, which only a window on screen gets). A page slow to draw (large photos, an old PC) shows as it draws after
+  // 0.4 s at most: longer with nothing on the screen after letting go of the tab feels like the program is stuck.
   wins.get(win).showOnDoc = true;
   win.setOpacity(0);
   win.show();
-  setTimeout(() => showWithDoc(win), 1000);
+  setTimeout(() => showWithDoc(win), 400);
   deliver(win, { action: 'open', files: [file] });
   return { ok: true };
 });
