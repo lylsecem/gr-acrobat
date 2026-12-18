@@ -60,6 +60,20 @@ with display(), sync_playwright() as pw:
         hidden = lambda sel: ev(f'$({sel!r}).hidden')
         check('in_the_left_column', ev('!!$("#side #annBtn") && !!$("#side #annBar") && !!$("#side #boxOcrBtn")'))
         check('closed_at_first', [hidden('#annBtn'), hidden('#annBar'), hidden('#saveBtn'), ev('$("#saveBtn").disabled')] == [False, True, False, True])
+        # 框选识别文字 is there on a page with words too, not only on scans; on the next page and on another screen as well
+        check('box_reading_on_a_text_page', hidden('#boxOcrBtn') is False)
+        pg.click('#nextPage'); pg.wait_for_function('state.currentPage === 2 && ' + layer, timeout=30000)
+        check('box_reading_after_turning', hidden('#boxOcrBtn') is False)
+        pg.click('#prevPage'); pg.wait_for_function('state.currentPage === 1 && ' + layer, timeout=30000)
+        pg.click('.tab-btn[data-mode=merge]')
+        check('box_reading_from_another_screen', hidden('#boxOcrBtn') is False)
+        ev('() => { $("#ocrToggle").dataset.on = "1"; }')       # as if text recognition were installed: no install question
+        pg.click('#boxOcrBtn'); pg.wait_for_selector('#boxLayer')
+        check('box_reading_goes_to_view', [ev('state.mode'), ev('$("#boxOcrBtn").classList.contains("primary")')] == ['view', True])
+        pg.click('#boxOcrBtn')
+        check('box_reading_off_again', ev('!$("#boxLayer")'))
+        ev('() => { delete $("#ocrToggle").dataset.on; }')
+        pg.wait_for_function(layer, timeout=30000)
         pg.click('#annBtn')
         labels = ev('[...document.querySelectorAll("#annBar .ann-btn")].map(b => b.textContent.trim())')
         check('five_tools', labels == ['高亮文本', '区域高亮', '随意画', '文字批注', '文本框'], labels)
@@ -265,6 +279,7 @@ with display(), sync_playwright() as pw:
         pg.click('#msgOk')
         app.start(D / 'photo.jpg'); pg.wait_for_function('state.fileName === "photo.jpg"', timeout=30000); pg.wait_for_timeout(500)
         check('picture_has_no_button', [hidden('#annBtn'), hidden('#annBar'), hidden('#saveBtn')] == [True, True, True])
+        check('picture_has_box_reading', hidden('#boxOcrBtn') is False)
         check('no_page_errors', not errs, errs)
         b.close()
     finally:

@@ -306,7 +306,7 @@
   .anp-edit { width: 100%; min-height: 96px; padding: 6px 8px; resize: vertical; border: 1px solid var(--control);
     border-radius: var(--radius-control); background: var(--sheet); color: var(--text); font: 14px/1.5 var(--font-ui); }
   .anp-actions { display: flex; justify-content: flex-end; gap: 6px; }
-  /* 框选识别: a box dragged over a scan or a picture is read by text recognition */
+  /* 框选识别: a box dragged over a page or a picture is read by text recognition */
   .box-layer { position: absolute; inset: 0; z-index: 2; cursor: crosshair; touch-action: none; }
   .box-sel { position: absolute; border: 2px solid #0a5ce6; background: rgba(10, 92, 230, 0.12); pointer-events: none; }
   .box-engine { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--muted); font-size: 13px; }
@@ -1602,11 +1602,10 @@ function dropTextLayer() {
   if (old) old.remove();
   annDropLayer();
   $('#noTextNote').hidden = true;
-  $('#boxOcrBtn').hidden = true;
   endBoxMode();
 }
 
-/* 框选识别: a box dragged over the page (a scan, a picture, or any page from the right-click menu) is read by the text
+/* 框选识别: a box dragged over the page (any page or picture: a scan, or words drawn as outlines that cannot be selected) is read by the text
    recognition add-on, and the words appear in a window where they can be corrected and copied. Only the box is read,
    at about 300 dpi, so it takes a few seconds even on an old PC. The recognizer stays loaded for a while for the next box. */
 function startBoxMode() {
@@ -1657,7 +1656,12 @@ function endBoxMode() {
   if (layer) layer.remove();
   $('#boxOcrBtn').classList.remove('primary');
 }
-$('#boxOcrBtn').addEventListener('click', () => ($('#boxLayer') ? endBoxMode() : startBoxMode()));
+// From another screen it goes to 查看 first (drawing the page there clears any box layer, so wait for it).
+$('#boxOcrBtn').addEventListener('click', async () => {
+  if ($('#boxLayer') && state.mode === 'view') return endBoxMode();
+  if (state.mode !== 'view') await setMode('view');
+  startBoxMode();
+});
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#boxLayer')) { e.preventDefault(); endBoxMode(); } });
 
 let boxWorker = null, boxWorkerLangs = '', boxWorkerTimer = null, boxBusy = false;
@@ -1878,12 +1882,12 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#box
 async function buildTextLayer(doc, num, page) {
   dropTextLayer();
   if (state.mode !== 'view') return;
-  if (doc.isImage) { $('#boxOcrBtn').hidden = !window.electronAPI; return; }
+  if (doc.isImage) return;
   const mine = textLayerFor = {};
   let content;
   try { content = await page.getTextContent(); } catch { return; }
   if (textLayerFor !== mine || doc !== state.pdfDoc || num !== state.currentPage) return;
-  if (!content.items.some((it) => it.str && it.str.trim())) { $('#noTextNote').hidden = false; $('#boxOcrBtn').hidden = !window.electronAPI; annHint(); return; }
+  if (!content.items.some((it) => it.str && it.str.trim())) { $('#noTextNote').hidden = false; annHint(); return; }
   const div = document.createElement('div');
   div.className = 'text-layer';
   div.id = 'textLayer';
@@ -4612,10 +4616,12 @@ function hasUnsaved(d) { return !!(d && (d.annOps || []).length); }   // (a decl
 const hexRgb = (h) => [1, 3, 5].map((i) => +(parseInt(h.slice(i, i + 2), 16) / 255).toFixed(3));
 const refText = (ref) => (ref.generationNumber ? `${ref.objectNumber}R${ref.generationNumber}` : `${ref.objectNumber}R`);
 
-// 批注 and its tools, under 查看: for a PDF; the tools only while 查看 is shown.
+// 批注 and its tools, under 查看: for a PDF; the tools only while 查看 is shown. 框选识别文字 beside it: for any open
+// document, a PDF or a picture, so it is always there to find (not only on scanned pages).
 function syncAnnBar() {
   const can = !!(window.electronAPI && state.pdfDoc && !state.pdfDoc.isImage);
   if (!can || state.mode !== 'view') annBarOpen = false;
+  $('#boxOcrBtn').hidden = !(window.electronAPI && state.pdfDoc);
   $('#annBtn').hidden = !can;
   $('#annBtn').classList.toggle('primary', annBarOpen);
   $('#annBar').hidden = !annBarOpen;
