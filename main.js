@@ -291,13 +291,20 @@ ipcMain.on('win:prepare', (e) => {
   }
   spareTimer = setTimeout(() => { if (spare && !spare.isDestroyed()) spare.destroy(); }, 60000);
 });
-ipcMain.handle('win:new', (e, o) => {
-  o = o || {};
+// A document a page hands to another window (win:new, tab:move-doc): a file the program may read goes as its path, any
+// other only with its bytes (null: ask the page for them).
+function docForWindow(o) {
   const known = typeof o.path === 'string' && allowed.has(o.path) && describe([o.path])[0];
-  if (!known && !(o.bytes instanceof Uint8Array)) return { needBytes: true };
+  if (!known && !(o.bytes instanceof Uint8Array)) return null;
   const file = known || { path: isDocPath(o.path) ? o.path : null, name: String(o.name || ''), size: o.bytes.length, bytes: o.bytes };
   file.page = Math.max(1, Math.floor(Number(o.page)) || 1);
   file.password = typeof o.password === 'string' ? o.password : '';
+  return file;
+}
+ipcMain.handle('win:new', (e, o) => {
+  o = o || {};
+  const file = docForWindow(o);
+  if (!file) return { needBytes: true };
   const src = BrowserWindow.fromWebContents(e.sender);
   const was = src ? src.getNormalBounds() : { x: 80, y: 60, width: 1320, height: 880 };
   const num = (v) => (Number.isFinite(v) ? Math.round(v) : null);
@@ -330,6 +337,89 @@ function showWithDoc(win) {
   r.showOnDoc = false;
   win.setOpacity(1);
 }
+// 查看: a tab dragged onto another window's tab bar goes into that window, as in WPS (two documents back in one window).
+// The page dragging it says where the mouse is on the screen (tab:drag); the window under it, if its title bar, top bar
+// or tab bar is there, shows the tab will go in (tab:hover) and gets the document when the tab is let go (tab:drag-end,
+// then tab:move-doc). A window's lone document has no other tab to stay with (lone): its tab drags the whole window, as in
+// WPS (grab: the point of the page held); over another window it goes see-through, so that window shows where it goes. A
+// maximized one stays as it is (Windows doesn't let it down while the mouse button is held) and the tab is dragged over
+// it; the window under the mouse comes in front of it to show where the tab goes. With no other window to go to, a lone
+// tab doesn't drag. The windows are taken from the most recently used: the one on top.
+let tabDragging = null;   // { src, name, start, max, off, target, edges: Map(window → bottom of its drop strip in its page) }
+const otherWindows = (src) => [...wins.keys()].reverse()
+  .filter((w) => w !== src && w !== spare && !w.isDestroyed() && w.isVisible() && !w.isMinimized());
+ipcMain.handle('tab:others', (e) => {
+  const src = BrowserWindow.fromWebContents(e.sender);
+  return { others: otherWindows(src).length, maximized: !!src && src.isMaximized() };
+});
+ipcMain.on('tab:drag', (e, o) => {
+  const src = BrowserWindow.fromWebContents(e.sender);
+  const x = Number(o && o.x), y = Number(o && o.y);
+  if (!src || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  let g = tabDragging;
+  if (!g || g.src !== src) {
+    g = tabDragging = { src, name: String(o.name || ''), start: src.getBounds(), max: src.isMaximized(), off: null, target: null, edges: new Map() };
+    for (const w of otherWindows(src)) w.webContents.send('tab:edge-ask');   // answered long before the mouse gets there
+  }
+  const grab = o.grab && Number.isFinite(o.grab.x) && Number.isFinite(o.grab.y) ? o.grab : null;
+  if (grab) {
+    if (!g.off) {
+      const f = src.getBounds(), c = src.getContentBounds();
+      g.off = { x: c.x - f.x + grab.x, y: c.y - f.y + grab.y };
+    }
+    src.setPosition(Math.round(x - g.off.x), Math.round(y - g.off.y));
+  }
+  const inside = (b) => x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height;
+  let target = null;
+  if (grab || o.lone || !inside(src.getBounds())) {    // over its own window the page decides (a new window, or nothing)
+    for (const w of otherWindows(src)) {
+      if (!inside(w.getBounds())) continue;
+      const edge = g.edges.get(w);
+      if (edge !== undefined && y < w.getContentBounds().y + edge) target = w;
+      break;                                            // the window on top there hides those under it
+    }
+  }
+  if (target === g.target) return;
+  if (g.target && !g.target.isDestroyed()) g.target.webContents.send('tab:hover', null);
+  g.target = target;
+  if (target) {
+    target.moveTop();                                   // in front of anything covering its tab bar
+    target.webContents.send('tab:hover', { name: g.name });
+  }
+  if (grab) src.setOpacity(target ? 0 : 1);
+  if (!target) src.moveTop();                           // back in front of the window it was over
+});
+ipcMain.on('tab:edge', (e, edge) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  if (tabDragging && w && Number.isFinite(edge)) tabDragging.edges.set(w, edge);
+});
+// The tab let go (or Esc): the window it goes to (its id), or 0. cancel: a window that followed the mouse goes back.
+// keepHidden: a window going see-through stays so until it closes (its lone document left it), not to flash meanwhile.
+ipcMain.handle('tab:drag-end', (e, o) => {
+  const src = BrowserWindow.fromWebContents(e.sender), g = tabDragging;
+  if (!g || g.src !== src) return 0;
+  tabDragging = null;
+  if (g.target && !g.target.isDestroyed()) g.target.webContents.send('tab:hover', null);
+  const to = !(o && o.cancel) && g.target && !g.target.isDestroyed() ? g.target : null;
+  if (o && o.cancel && g.off) {
+    src.setBounds(g.start);
+    if (g.max) src.maximize();
+  }
+  if (!(to && o && o.keepHidden)) src.setOpacity(1);
+  return to ? to.id : 0;
+});
+ipcMain.on('win:opaque', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.setOpacity(1); });
+ipcMain.handle('tab:move-doc', (e, o) => {
+  o = o || {};
+  const to = BrowserWindow.fromId(Math.floor(Number(o.to)) || 0);
+  if (!to || to.isDestroyed() || !wins.has(to) || to === spare || to === BrowserWindow.fromWebContents(e.sender)) return { ok: false };
+  const file = docForWindow(o);
+  if (!file) return { needBytes: true };
+  deliver(to, { action: 'open', files: [file] });
+  if (to.isMinimized()) to.restore();
+  to.focus();
+  return { ok: true };
+});
 ipcMain.handle('settings:get', () => ({
   resident: residentEnabled(), platform: process.platform, version: app.getVersion(), ocr: ocrInstalled(),
   update: update && !update.busy ? { state: 'available', version: update.version, notes: update.notes } : null,

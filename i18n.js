@@ -107,6 +107,8 @@ const TEXTS = {
   '在新窗口中打开': ['Open in a new window', 'เปิดในหน้าต่างใหม่'],
   '松开鼠标，在新窗口中打开': ['Let go to open it in a new window', 'ปล่อยเมาส์เพื่อเปิดในหน้าต่างใหม่'],
   '没能在新窗口中打开': ["Couldn't open it in a new window", 'เปิดในหน้าต่างใหม่ไม่ได้'],
+  '松开鼠标，放进这个窗口': ['Let go to move it into this window', 'ปล่อยเมาส์เพื่อย้ายมาไว้ในหน้าต่างนี้'],
+  '没能放进那个窗口': ["Couldn't move it into that window", 'ย้ายไปไว้ในหน้าต่างนั้นไม่ได้'],
 
   // ---- password-protected PDFs
   '这个 PDF 有密码保护': ['This PDF is password-protected', 'PDF นี้มีรหัสผ่าน'],

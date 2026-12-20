@@ -197,7 +197,8 @@
     padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--muted);
   }
   .doc-tab-add:hover { background: var(--hover-well); color: var(--text); }
-  /* 拖出标签页: the tab being dragged follows the mouse; off the bar it says its document opens in a window of its own */
+  /* 拖出标签页: the tab being dragged follows the mouse; off the bar it says its document opens in a window of its own.
+     The same look, at the end of another window's tab bar, says a tab dragged from elsewhere goes in there. */
   .doc-tab.dragging { opacity: 0.45; }
   .tab-ghost { position: fixed; z-index: 400; pointer-events: none; display: flex; flex-direction: column; gap: 2px; max-width: 260px;
     padding: 7px 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); box-shadow: var(--float-shadow);
@@ -206,6 +207,7 @@
   .tab-ghost .tg-hint { display: none; font-size: 12px; color: var(--accent); }
   .tab-ghost.out { border-color: var(--accent); }
   .tab-ghost.out .tg-hint { display: block; }
+  .doc-tabs.drop-into { box-shadow: inset 0 -2px 0 var(--accent); }   /* another window's tab will go in here */
   .doc-tab-add svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
   .rail { flex: none; width: 132px; overflow-y: auto; padding: 12px 10px; background: var(--sheet); border-right: 1px solid var(--rule); }
   .thumb {
@@ -1455,73 +1457,140 @@ document.addEventListener('keydown', (e) => {
 });
 // 拖出标签页, as in WPS: a tab dragged off the tab bar and let go (over the page, or outside the window) takes its document
 // into a window of its own, opened where it was let go, so two documents can sit side by side; let go on the bar, nothing
-// happens. Off the bar the dragged tab says so. Esc stops the drag. Desktop program, with two documents or more.
+// happens. Off the bar the dragged tab says so. Let go on another window's tab bar (or its title bar or top bar), the
+// document goes into that window instead, which shows it will meanwhile (see tab:drag in main.js). A window's only
+// document drags the whole window along, as in WPS, when there is another window to put it in; let go anywhere else, the
+// window just stays there (a maximized window stays put, and the tab is dragged over it). Esc stops the drag (a window
+// that followed the mouse goes back). Desktop program only.
 let tabDrag = null, tabDragClick = false;
 $('#docTabs').addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || !window.electronAPI || docs.length < 2 || e.target.closest('.doc-tab-x')) return;
+  if (e.button !== 0 || !window.electronAPI || !docs.length || e.target.closest('.doc-tab-x')) return;
   const tab = e.target.closest('.doc-tab');
   if (!tab) return;
   const r = tab.getBoundingClientRect();
-  tabDrag = { d: tabDoc(tab), tab, id: e.pointerId, x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, ghost: null, out: false };
+  const g = tabDrag = { d: tabDoc(tab), tab, id: e.pointerId, x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top,
+    on: false, ghost: null, out: false, whole: docs.length === 1, others: 0, max: false };
+  // A lone document drags only with another window to go to: asked now, known before the mouse has moved far enough.
+  if (g.whole) window.electronAPI.otherWindows().then((o) => { g.others = o.others; g.max = o.maximized; }, () => {});
 });
 document.addEventListener('pointermove', (e) => {
   const g = tabDrag;
   if (!g || e.pointerId !== g.id) return;
-  if (!g.ghost) {
+  if (!g.on) {
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) < 6) return;   // a click that shook a little
+    if (g.whole && !g.others) return;
+    g.on = true;
     $('#docTabs').setPointerCapture(e.pointerId);    // followed outside the window too (the bar stays; tabs are redrawn)
-    window.electronAPI.prepareWindow();               // the window it may go to is made now, so it shows at once
-    g.tab.classList.add('dragging');
-    g.ghost = document.createElement('div');
-    g.ghost.className = 'tab-ghost';
-    g.ghost.innerHTML = '<span class="tg-name"></span><span class="tg-hint"></span>';
-    g.ghost.firstChild.textContent = g.d.fileName;
-    g.ghost.lastChild.textContent = t('松开鼠标，在新窗口中打开');
-    document.body.appendChild(g.ghost);
+    if (!g.whole || g.max) {
+      if (!g.whole) window.electronAPI.prepareWindow();   // the window it may go to is made now, so it shows at once
+      g.tab.classList.add('dragging');
+      g.ghost = document.createElement('div');
+      g.ghost.className = 'tab-ghost';
+      g.ghost.innerHTML = '<span class="tg-name"></span><span class="tg-hint"></span>';
+      g.ghost.firstChild.textContent = g.d.fileName;
+      g.ghost.lastChild.textContent = t('松开鼠标，在新窗口中打开');
+      document.body.appendChild(g.ghost);
+    }
   }
-  const bar = $('#docTabs').getBoundingClientRect();
-  g.out = e.clientY > bar.bottom + 24 || e.clientY < bar.top - 24 || e.clientX < 0 || e.clientX > innerWidth;
-  g.ghost.classList.toggle('out', g.out);
+  // grab: the point of the page held, which the window follows
+  window.electronAPI.tabDrag({ x: e.screenX, y: e.screenY, name: g.d.fileName, lone: g.whole, grab: g.whole && !g.max ? { x: g.x, y: g.y } : null });
+  if (!g.ghost) return;
+  if (!g.whole) {                                     // a lone tab let go off the bar stays: nothing to say
+    const bar = $('#docTabs').getBoundingClientRect();
+    g.out = e.clientY > bar.bottom + 24 || e.clientY < bar.top - 24 || e.clientX < 0 || e.clientX > innerWidth;
+    g.ghost.classList.toggle('out', g.out);
+  }
   g.ghost.style.left = (e.clientX - g.dx) + 'px';
   g.ghost.style.top = (e.clientY - g.dy) + 'px';
 });
 function endTabDrag() {
   const g = tabDrag;
   tabDrag = null;
-  if (!g || !g.ghost) return null;
-  g.ghost.remove();
+  if (!g || !g.on) return null;
+  if (g.ghost) g.ghost.remove();
   g.tab.classList.remove('dragging');
   tabDragClick = true;                               // the click that follows the button's release
   setTimeout(() => { tabDragClick = false; }, 0);
   return g;
 }
-document.addEventListener('pointerup', (e) => {
+document.addEventListener('pointerup', async (e) => {
   if (!tabDrag || e.pointerId !== tabDrag.id) return;
   const g = endTabDrag();
-  if (!g || !g.out || !docs.includes(g.d)) return;
+  if (!g) return;
+  // A window gone see-through over the other one stays so while its lone document moves there (it then closes); with
+  // 批注 not saved it shows again, to ask about them.
+  const to = await window.electronAPI.tabDragEnd({ keepHidden: g.whole && !g.max && !hasUnsaved(g.d) });
+  if (!docs.includes(g.d)) { window.electronAPI.showSelf(); return; }
+  if (to) { moveDocTo(g.d, to); return; }
+  if (g.whole || !g.out) return;
   // The new window's only tab sits where this window's first one is: put that point under the mouse.
   const first = $('#docTabs .doc-tab').getBoundingClientRect();
   detachDoc(g.d, { at: { x: e.screenX, y: e.screenY }, grab: { x: first.left + g.dx, y: first.top + g.dy } });
 });
-document.addEventListener('pointercancel', (e) => { if (tabDrag && e.pointerId === tabDrag.id) endTabDrag(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && tabDrag && tabDrag.ghost) { e.preventDefault(); endTabDrag(); } });
-// The document goes to a window of its own (dragged out, or 在新窗口中打开 in the tab's menu) and leaves this one. 批注 not
-// saved yet are asked about first (保存, 不保存 or 取消) and a turn not written yet is written, so the new window shows
-// the file as it now is, at the page shown here. where: { at, grab } from a drag (see win:new in main.js).
-async function detachDoc(d, where = {}) {
-  if (!(await askUnsaved([d]))) return;
+const cancelTabDrag = () => { if (endTabDrag()) window.electronAPI.tabDragEnd({ cancel: true }); };
+document.addEventListener('pointercancel', (e) => { if (tabDrag && e.pointerId === tabDrag.id) cancelTabDrag(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && tabDrag && tabDrag.on) { e.preventDefault(); cancelTabDrag(); } });
+// Another window's tab dragged over this one. Asked first how far down this window takes it: to its tab bar (its top bar
+// when it shows none) and a little more, as a tab let go near its own bar stays. Over it, the tab it will become shows
+// at the end of the bar.
+if (window.electronAPI) {
+  const dropStrip = () => { const bar = $('#docTabs'); return (bar.offsetParent ? bar : $('header.top')).getBoundingClientRect(); };
+  window.electronAPI.onTabEdgeAsk(() => window.electronAPI.tabEdge(dropStrip().bottom + 24));
+  let dropHint = null;
+  window.electronAPI.onTabHover((h) => {
+    if (dropHint) { dropHint.remove(); dropHint = null; }
+    $('#docTabs').classList.toggle('drop-into', !!h);
+    if (!h) return;
+    dropHint = document.createElement('div');
+    dropHint.className = 'tab-ghost out';
+    dropHint.innerHTML = '<span class="tg-name"></span><span class="tg-hint"></span>';
+    dropHint.firstChild.textContent = h.name;
+    dropHint.lastChild.textContent = t('松开鼠标，放进这个窗口');
+    const bar = $('#docTabs'), add = bar.offsetParent && bar.querySelector('.doc-tab-add');
+    const strip = dropStrip();
+    const left = add ? add.getBoundingClientRect().left : $('#main').getBoundingClientRect().left + 16;
+    dropHint.style.left = Math.max(0, Math.min(left, innerWidth - 270)) + 'px';
+    dropHint.style.top = (add ? strip.top + 2 : strip.bottom + 6) + 'px';
+    document.body.appendChild(dropHint);
+  });
+}
+// Hands d to another window (send: newWindow or moveDoc, given { path, name, password, page, ...extra }). 批注 not saved
+// yet are asked about first (保存, 不保存 or 取消) and a turn not written yet is written, so the other window shows the
+// file as it now is, at the page shown here. true once the other window has it.
+async function handDocOver(d, send, extra) {
+  if (!(await askUnsaved([d]))) return false;
   if (d.rotTimer) { clearTimeout(d.rotTimer); d.rotTimer = null; await saveRotation(d); }
   while (d.savingRot) await new Promise((res) => setTimeout(res, 50));
-  if (!docs.includes(d)) return;
-  const api = window.electronAPI;
-  const info = { path: d.filePath, name: d.fileName, password: d.password, page: d.id === activeDocId ? state.currentPage : d.currentPage, ...where };
+  if (!docs.includes(d)) return false;
+  const info = { path: d.filePath, name: d.fileName, password: d.password, page: d.id === activeDocId ? state.currentPage : d.currentPage, ...extra };
+  let r = await send(info);
+  if (r && r.needBytes) r = await send({ ...info, bytes: d.doc.isImage ? new Uint8Array(await d.doc.blob.arrayBuffer()) : await d.doc.getData() });
+  return !!(r && r.ok);
+}
+// The document goes to a window of its own (dragged out, or 在新窗口中打开 in the tab's menu) and leaves this one.
+// where: { at, grab } from a drag (see win:new in main.js).
+async function detachDoc(d, where = {}) {
   try {
-    let r = await api.newWindow(info);
-    if (r && r.needBytes) r = await api.newWindow({ ...info, bytes: d.doc.isImage ? new Uint8Array(await d.doc.blob.arrayBuffer()) : await d.doc.getData() });
-    if (r && r.ok) await closeDoc(d, true);
+    if (await handDocOver(d, window.electronAPI.newWindow, where)) await closeDoc(d, true);
   } catch (err) {
     showMessage(t('没能在新窗口中打开'), errorText(err));
   }
+}
+// The document goes into another window (to: its id; its tab let go on that window's tab bar) and leaves this one. A
+// window left with no document closes: its lone document dragged it there.
+async function moveDocTo(d, to) {
+  const api = window.electronAPI, alone = docs.length === 1;
+  let ok = false;
+  try {
+    ok = await handDocOver(d, api.moveDoc, { to });
+  } catch (err) {
+    api.showSelf();
+    showMessage(t('没能放进那个窗口'), errorText(err));
+    return;
+  }
+  if (!ok) { api.showSelf(); return; }
+  await closeDoc(d, true);
+  if (alone && !docs.length) window.close();
 }
 // 合并拆分 rewrote a file that is open in a tab: the tab shows the file as it now is.
 // turned: page number → a turn now written into the file, no longer to be added on screen (向左 / 向右旋转).

@@ -34,6 +34,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
   newWindow: (o) => ipcRenderer.invoke('win:new', o),
   // A tab has started being dragged: the window it may go to is made ahead, hidden, so it shows at once
   prepareWindow: () => ipcRenderer.send('win:prepare'),
+  // A tab dragged onto another window's tab bar goes into that window (see tab:drag in main.js). otherWindows: { others:
+  // how many it could go to, maximized: this window }; tabDrag({ x, y, name, lone, grab? }): the mouse on the screen (lone:
+  // the window's only document; grab: the window follows it); tabDragEnd
+  // ({ cancel, keepHidden }): the id of the window it goes to, or 0; moveDoc({ to, path, name, password, page, bytes? }):
+  // as newWindow; showSelf: a window gone see-through shows again
+  otherWindows: () => ipcRenderer.invoke('tab:others'),
+  tabDrag: (o) => ipcRenderer.send('tab:drag', o),
+  tabDragEnd: (o) => ipcRenderer.invoke('tab:drag-end', o),
+  moveDoc: (o) => ipcRenderer.invoke('tab:move-doc', o),
+  showSelf: () => ipcRenderer.send('win:opaque'),
+  // The window under a tab dragged from another: asked how far down its drop strip goes, then told to show the tab
+  // will go in (h: { name }, or null)
+  onTabEdgeAsk: (callback) => ipcRenderer.on('tab:edge-ask', () => callback()),
+  tabEdge: (y) => ipcRenderer.send('tab:edge', y),
+  onTabHover: (callback) => ipcRenderer.on('tab:hover', (_event, h) => callback(h)),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   // AI 识别: its settings (the key never comes back: hasKey only), saving them ({ provider, model, baseUrl, apiKey,
   // clearKey }), reading a picture (PNG bytes; model optional) and a connection test: { text } or { error }

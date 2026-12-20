@@ -95,4 +95,7 @@ npm run dist                          # 改了安装程序时：能编出来；�
   `window_text_needs_no_font_search` 会检查（只在 Windows 上）。
 - 隐藏的窗口里 pdf.js 不画页面（它在动画帧里画，隐藏窗口没有动画帧）；`backgroundThrottling: false` 时页面的
   `document.visibilityState` 永远是 visible，不能用它判断窗口是否显示。所以拖出标签页时，事先建好的窗口先透明地显示，画完再变不透明。
+- 按住鼠标键时，Electron 没法把最大化的窗口还原（`unmaximize()`、`restore()`、`setBounds()` 都没反应），所以拖最大化窗口里唯一的
+  标签时窗口不动，标签在窗口上面拖。Playwright 的鼠标事件里 `screenX` 等于 `clientX`，测试「窗口跟着鼠标走」要自己发带屏幕坐标的
+  PointerEvent（`test_merge_windows` 的 `pointer()`）。
 - 打印：页面用 pdf-lib 把要打的每张纸做成 PDF（每张都是纸的大小、竖着放；横向的纸整张转 90°），走 Chromium 自带的 PDF 查看器（隐藏窗口，`plugins: true`），选了打印机就 `silent` 直接打印：必须等查看器的 `loadProgress_` 到 100 再打印，否则打出空白页；`print()` 要对查看器自己的 webContents 调用，对外层窗口调用时打印完或取消都不会回调。升级 Electron 后跑 `test_print_pdf`，并在真机上点一次打印、取消。
