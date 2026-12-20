@@ -2,8 +2,8 @@
 # 文字批注, 文本框) with a tool picked and a pencil for a pointer, and another screen folds them away. Each tool's ▾ has the
 # seven rainbow colours, 大小 and 透明度. What is made shows on the page at once but goes into the file only with 保存
 # (Ctrl+S): real PDF annotations with their own appearance (so other programs show them). A turn is still saved on its
-# own and leaves the unsaved 批注 alone. A note opens, changes and is deleted from its window; right-click deletes one
-# (saved or not); Ctrl+Z takes back the last change. Closing the tab or the window with unsaved 批注 asks first.
+# own and leaves the unsaved 批注 alone. A note's words stand on the page, a double-click changes them; right-click deletes
+# one (saved or not); Ctrl+Z takes back the last change (clicking, moving and deleting: test_annotate_move). Closing the tab or the window with unsaved 批注 asks first.
 # A password-protected PDF can't take them; a picture has no 批注 button.
 import os, shutil, subprocess, sys
 from pathlib import Path
@@ -141,12 +141,13 @@ with display(), sync_playwright() as pw:
             pg.mouse.move(cx + cw * (0.6 + k * 0.02), cy + ch * (0.70 + (k % 2) * 0.03))
         pg.mouse.up()
 
-        # ---- 文字批注: click, write, keep
+        # ---- 文字批注: click, write (its words are on the page as they are typed), keep
         pg.click('#annBar .ann-btn[data-tool="note"]')
         pg.mouse.click(cx + cw * 0.8, cy + ch * 0.2)
-        pg.wait_for_selector('#annNotePop:not([hidden])')
-        pg.fill('#anpEdit', '请复核 ตรวจสอบ')
-        pg.click('#anpActions .btn.primary')
+        pg.wait_for_selector('#annBoxEdit')
+        pg.keyboard.type('请复核 ตรวจสอบ')
+        pg.keyboard.press('Control+Enter')
+        check('note_words_on_the_page', ev('document.querySelector("#annLayer .ann-pend").textContent') == '请复核 ตรวจสอบ')
 
         # ---- 文本框: click, type, Ctrl+Enter
         pg.click('#annBar .ann-btn[data-tool="box"]')
@@ -155,7 +156,7 @@ with display(), sync_playwright() as pw:
         pg.keyboard.type('文本框 Text box')
         pg.keyboard.press('Control+Enter')
         check('nothing_in_the_file_yet', [pending(), len(annots())] == [5, 0], [pending(), kinds()])
-        check('drawn_over_the_page', ev('document.querySelectorAll("#annLayer .ann-pend > *").length') >= 5)
+        check('drawn_over_the_page', ev('document.querySelectorAll("#annLayer .ann-pend > g, #annMul .ann-pend > g").length') == 5)
 
         # ---- a turn is saved on its own and leaves them alone
         pg.click('#rotR'); pg.wait_for_timeout(900); pg.wait_for_function(idle, timeout=30000); pg.wait_for_timeout(300)
@@ -166,14 +167,14 @@ with display(), sync_playwright() as pw:
 
         # ---- 保存
         save()
-        check('saved_on_save', subs() == ['/Highlight', '/Highlight', '/Ink', '/Text', '/FreeText'] and all(ap for _, _, ap, _ in annots()), kinds())
+        check('saved_on_save', subs() == ['/Highlight', '/Highlight', '/Ink', '/FreeText', '/FreeText'] and all(ap for _, _, ap, _ in annots()), kinds())
         check('save_button_done', [ev('$("#saveBtn").disabled'), ev('!!document.querySelector(".doc-tab.unsaved")')] == [True, False])
         hl, area, ink, note, box = [a for *_, a in annots()]
         check('highlight_is_yellow_half', [[round(float(v), 3) for v in hl['/C']], len(hl['/QuadPoints']) % 8, alpha(hl)] == [[0.992, 0.847, 0.208], 0, 0.5],
               [list(hl['/C']), alpha(hl)])
         check('area_see_through', alpha(area) == 0.7, alpha(area))
         check('ink_blue_and_thick', [[round(float(v), 3) for v in ink['/C']], float(ink['/BS']['/W']), len(ink['/InkList'][0]) >= 20] == [[0.118, 0.533, 0.898], 6.0, True], [list(ink['/C']), ink['/BS']])
-        check('note_is_a_pdf_note', [note['/Contents'], note.get('/Name')] == ['请复核 ตรวจสอบ', '/Comment'])
+        check('note_is_words_on_yellow', [note['/Contents'], [round(float(v), 2) for v in note['/C']], len(note['/AP']['/N'].get_object()['/Resources']['/XObject'])] == ['请复核 ตรวจสอบ', [1.0, 0.95, 0.66], 1], [note['/Contents'], list(note['/C'])])
         xo = box['/AP']['/N'].get_object()['/Resources']['/XObject']
         check('box_is_a_pdf_freetext', [box['/Contents'], len(xo)] == ['文本框 Text box', 1])
         cx, cy, cw, ch = box_of('#pageCanvas')
@@ -183,21 +184,26 @@ with display(), sync_playwright() as pw:
                     let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 100) n++; return n; })()''')
         check('box_words_drawn_in_red', dark > 30, dark)
 
-        # ---- the note: opens on a click, changes, saved with 保存
+        # ---- the note: a click frames it, a double-click writes it again, saved with 保存
         pg.keyboard.press('Escape')                             # tool off
         check('esc_puts_the_tool_down', ev('annTool') is None)
-        pg.wait_for_selector('.ann-hot')
-        pg.click('.ann-hot')
-        pg.wait_for_selector('#annNotePop:not([hidden])')
-        check('note_opens', pg.text_content('#anpText') == '请复核 ตรวจสอบ', pg.text_content('#anpText'))
-        ev('() => { [...document.querySelectorAll("#anpActions button")].find(b => b.textContent === "编辑").click(); }')
-        pg.fill('#anpEdit', '已复核')
-        pg.click('#anpActions .btn.primary')
+        pg.mouse.click(cx + cw * 0.8 + 12, cy + ch * 0.2 + 8)
+        pg.wait_for_selector('.ann-sel')
+        check('note_framed', ev('[...document.querySelectorAll(".ann-sel button")].map(b => b.textContent)') == ['编辑', '删除'])
+        pg.keyboard.press('Escape')
+        check('esc_lets_it_go', ev('!document.querySelector(".ann-sel")'))
+        pg.wait_for_timeout(600)
+        pg.mouse.dblclick(cx + cw * 0.8 + 12, cy + ch * 0.2 + 8)
+        pg.wait_for_selector('#annBoxEdit')
+        check('note_opens', pg.input_value('#annBoxEdit') == '请复核 ตรวจสอบ', pg.input_value('#annBoxEdit'))
+        pg.fill('#annBoxEdit', '已复核')
+        pg.keyboard.press('Control+Enter')
         pg.wait_for_timeout(300)
-        check('note_change_waits', [c for s, c in kinds() if s == '/Text'] == ['请复核 ตรวจสอบ'])
+        notes = lambda: [c for s, c in kinds() if s == '/FreeText' and '文本框' not in c]
+        check('note_change_waits', [notes(), ev('document.querySelector("#annLayer .ann-pend").textContent')] == [['请复核 ตรวจสอบ'], '已复核'])
         pg.click('#saveBtn')
         pg.wait_for_function('!(activeDoc().annOps || []).length && ' + idle, timeout=30000); pg.wait_for_function(layer, timeout=30000)
-        check('note_changed', [c for s, c in kinds() if s == '/Text'] == ['已复核'], kinds())
+        check('note_changed', notes() == ['已复核'], kinds())
 
         # ---- right-click the drawing: 删除这个批注 hides it at once, gone from the file with 保存
         pg.mouse.click(cx + cw * 0.7, cy + ch * 0.715, button='right')
@@ -206,7 +212,7 @@ with display(), sync_playwright() as pw:
         ev('() => { [...document.querySelectorAll(".ctx .ctx-item")].find(b => b.textContent.includes("删除这个批注")).click(); }')
         pg.wait_for_timeout(800)
         col = pixel(0.7, 0.715)
-        check('deleted_hidden_before_save', ['/Ink' in subs(), ev('annList.some(a => a.subtype === "Ink")')] == [True, False], [subs(), col])
+        check('deleted_hidden_before_save', ['/Ink' in subs(), ev('annItems().some(it => it.a && it.a.subtype === "Ink")')] == [True, False], [subs(), col])
         save()
         check('deleted_from_file', '/Ink' not in subs(), subs())
 
@@ -230,9 +236,9 @@ with display(), sync_playwright() as pw:
         check('saved_delete_undone_on_screen', [ev('document.querySelectorAll("#annLayer .ann-pend image").length'), '/Ink' in subs()] == [1, False])
         pg.keyboard.press('Control+z')                          # the note's change
         pg.wait_for_timeout(500)
-        check('note_change_undone_on_screen', ev('document.querySelector(".ann-hot").title') == '请复核 ตรวจสอบ')
+        check('note_change_undone_on_screen', '请复核 ตรวจสอบ' in ev('document.querySelector("#annLayer .ann-pend").textContent'))
         save()
-        check('undone_into_the_file', kinds() == [('/Highlight', ''), ('/Highlight', ''), ('/Text', '请复核 ตรวจสอบ'), ('/FreeText', '文本框 Text box'), ('/Ink', '')], kinds())
+        check('undone_into_the_file', kinds() == [('/Highlight', ''), ('/Highlight', ''), ('/FreeText', '请复核 ตรวจสอบ'), ('/FreeText', '文本框 Text box'), ('/Ink', '')], kinds())
         for _ in range(5):                                      # the five made at first, last first
             pg.keyboard.press('Control+z'); pg.wait_for_timeout(150)
         check('nothing_left_to_undo', ev('annUndo()') is False)

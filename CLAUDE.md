@@ -95,6 +95,8 @@ npm run dist                          # 改了安装程序时：能编出来；�
   `window_text_needs_no_font_search` 会检查（只在 Windows 上）。
 - 隐藏的窗口里 pdf.js 不画页面（它在动画帧里画，隐藏窗口没有动画帧）；`backgroundThrottling: false` 时页面的
   `document.visibilityState` 永远是 visible，不能用它判断窗口是否显示。所以拖出标签页时，事先建好的窗口先透明地显示，画完再变不透明。
+- Windows 上（100% 缩放）小字的字宽会取整到像素，同一段字在不同缩放下换行的位置不一样。要和保存的图片换行一致的字（批注）用
+  `text-rendering: geometricPrecision`（`.ann-text`、画布的 `textRendering`），换行由浏览器排（`wrapText`，泰文词之间没有空格）。
 - 按住鼠标键时，Electron 没法把最大化的窗口还原（`unmaximize()`、`restore()`、`setBounds()` 都没反应），所以拖最大化窗口里唯一的
   标签时窗口不动，标签在窗口上面拖。Playwright 的鼠标事件里 `screenX` 等于 `clientX`，测试「窗口跟着鼠标走」要自己发带屏幕坐标的
   PointerEvent（`test_merge_windows` 的 `pointer()`）。

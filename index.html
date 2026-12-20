@@ -302,21 +302,28 @@
   .ann-layer.drawing { pointer-events: auto; touch-action: none; }
   /* a tool picked: the pointer over the page is a pencil, its tip in the tool's colour (--ann-cursor, set by annCursor) */
   .stage.annotating, .stage.annotating *, .stage.annotating .text-layer span { cursor: var(--ann-cursor), crosshair !important; }
-  .stage.annotating .ann-edit { cursor: text !important; }
+  .stage .ann-edit { cursor: text !important; }
   .ann-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-  .ann-hl { mix-blend-mode: multiply; }
+  /* highlights not yet in the file: a layer of their own right over the page, so its words stay as dark as once saved
+     (inside .ann-layer, which is stacked above the text layer, they could only be mixed with each other) */
+  .ann-mul { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; mix-blend-mode: multiply; }
   .ann-drag { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
-  .ann-hot { position: absolute; pointer-events: auto; cursor: pointer; }
+  .ann-words { position: absolute; pointer-events: auto; width: max-content; background: #fff2a8; color: #1d1d1d;
+    box-shadow: inset 0 0 0 1px #d9b93a; }
+  /* the annotation clicked: a dashed frame to drag it by, with its buttons */
+  .ann-sel { position: absolute; box-sizing: content-box; margin: -5px; padding: 4px; border: 1px dashed #2f7fd6; pointer-events: auto; touch-action: none; }
+  .ann-sel-bar { position: absolute; left: -1px; bottom: 100%; display: flex; gap: 4px; padding-bottom: 5px; line-height: normal; white-space: nowrap; }
+  .ann-sel-bar.right { left: auto; right: -1px; }
+  .ann-sel-bar.below { bottom: auto; top: 100%; padding: 5px 0 0; }
+  .ann-sel-bar .btn { box-shadow: var(--float-shadow); }
+  .stage .ann-sel { cursor: move !important; }       /* (over the hand and the pencil) */
+  .stage .ann-words, .stage .ann-sel-bar, .stage .ann-sel-bar * { cursor: pointer !important; }
+  /* 文本框 and 文字批注: letters as wide at every zoom (geometricPrecision), so the lines break in the same places */
+  .ann-text { font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Leelawadee UI", "Segoe UI", sans-serif; line-height: 1.3; text-rendering: geometricPrecision;
+    white-space: pre-wrap; overflow-wrap: break-word; }
   .ann-edit { position: absolute; z-index: 3; margin: 0; border: 1px dashed var(--accent); border-radius: 0; background: rgba(255, 255, 255, 0.7);
-    line-height: 1.3; resize: none; overflow: hidden; outline: none; box-sizing: border-box; min-height: 1.6em; }
-  .ann-note-pop { position: fixed; z-index: 250; width: 280px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
-    background: var(--sheet); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--float-shadow); }
-  .anp-head { font-size: 13px; font-weight: 600; color: var(--muted); }
-  .anp-text { max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.5;
-    user-select: text; -webkit-user-select: text; }
-  .anp-edit { width: 100%; min-height: 96px; padding: 6px 8px; resize: vertical; border: 1px solid var(--control);
-    border-radius: var(--radius-control); background: var(--sheet); color: var(--text); font: 14px/1.5 var(--font-ui); }
-  .anp-actions { display: flex; justify-content: flex-end; gap: 6px; }
+    resize: none; overflow: hidden; outline: none; box-sizing: border-box; }
+  .ann-edit.note { background: #fff2a8; }
   /* 框选识别: a box dragged over a page or a picture is read by text recognition */
   .box-layer { position: absolute; inset: 0; z-index: 2; cursor: crosshair; touch-action: none; }
   .box-sel { position: absolute; border: 2px solid #0a5ce6; background: rgba(10, 92, 230, 0.12); pointer-events: none; }
@@ -882,12 +889,6 @@
 </div>
 
 <div class="ann-pop" id="annPop" hidden></div>
-<div class="ann-note-pop" id="annNotePop" role="dialog" hidden>
-  <div class="anp-head">批注</div>
-  <div class="anp-text" id="anpText"></div>
-  <textarea class="anp-edit" id="anpEdit" placeholder="写下批注…" hidden></textarea>
-  <div class="anp-actions" id="anpActions"></div>
-</div>
 <div class="pd-back" id="printDlg" hidden>
   <div class="pd pr" role="dialog" aria-modal="true" aria-labelledby="pdTitle">
     <div class="pr-head"><span class="pd-title" id="pdTitle">打印</span><span class="pd-file" id="pdFile"></span></div>
@@ -1173,7 +1174,7 @@ document.getElementById('tabs').addEventListener('click', (e) => {
   setMode(btn.dataset.mode);
 });
 function setMode(mode) {
-  if (mode !== state.mode) { commitBoxEditor(); closeNotePop(true); }
+  if (mode !== state.mode) commitBoxEditor();
   state.mode = mode;
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
   const isPdfMode = isPdfScreen(mode);
@@ -1353,7 +1354,6 @@ async function showDoc(d, screen) {
   const switching = d.id !== activeDocId;
   if (switching) {
     commitBoxEditor();
-    closeNotePop(true);
     if (!d.reloading) annBarOpen = false;             // 批注's tools: picked again for another document
     stashActive();
     activeDocId = d.id;
@@ -1702,7 +1702,6 @@ async function renderMainPage(num, fit, { land, keep } = {}) {
   if (!doc) return;
   num = Math.min(Math.max(1, num), state.numPages);
   if (annEditor && (annEditor.d !== activeDoc() || annEditor.num !== num)) commitBoxEditor();   // written on another page
-  if (annNote && (annNote.d !== activeDoc() || annNote.num !== num)) closeNotePop(true);
   state.currentPage = num;
   $('#pageNumInput').value = num;
 
@@ -1731,7 +1730,8 @@ async function renderMainPage(num, fit, { land, keep } = {}) {
   canvas.style.width = (viewportBase.width * state.scale) + 'px';
   canvas.style.height = (viewportBase.height * state.scale) + 'px';
   if (!keep) $('#pageCanvas').replaceWith(canvas);
-  dropTextLayer();
+  // (the same page again: the 批注 over it stay until it is drawn, not to blink)
+  dropTextLayer(keep && annView && annView.doc === doc && annView.num === num && annView.vp.rotation === viewport.rotation);
   if (land) { const st = $('#stage'); st.scrollTop = land === 'top' ? 0 : st.scrollHeight; }
 
   if (state.renderTask) { try { state.renderTask.cancel(); } catch(e){} }
@@ -1750,12 +1750,12 @@ async function renderMainPage(num, fit, { land, keep } = {}) {
    copied (Ctrl+C or the right-click menu). Made after the page is drawn, so it never slows the page appearing; only
    in 查看 (文字识别 picks pages, pictures have no text). A scanned page has no words: the toolbar says so. */
 let textLayerTask = null, textLayerFor = null;
-function dropTextLayer() {
+function dropTextLayer(keepAnn) {
   if (textLayerTask) { textLayerTask.cancel(); textLayerTask = null; }
   textLayerFor = null;
   const old = $('#textLayer');
   if (old) old.remove();
-  annDropLayer();
+  if (!keepAnn) annDropLayer();
   $('#noTextNote').hidden = true;
   endBoxMode();
 }
@@ -2110,7 +2110,6 @@ async function saveRotation(d) {
 async function saveAnn(d = activeDoc()) {
   if (!d) return true;
   if (annEditor && annEditor.d === d) commitBoxEditor();
-  if (annNote && annNote.d === d) closeNotePop(true);
   while (d.savingRot) await new Promise((res) => setTimeout(res, 50));
   const ops = (d.annOps || []).filter((o) => !o.taken);
   if (!ops.length) return true;
@@ -2163,7 +2162,6 @@ document.addEventListener('keydown', (e) => {
 // Before the 批注 not yet saved would be lost (closing a tab, the program, updating): 保存, 不保存 or 取消. true: go on.
 async function askUnsaved(list) {
   if (annEditor) commitBoxEditor();
-  if (annNote) closeNotePop(true);
   list = list.filter(hasUnsaved);
   if (!list.length) return true;
   const text = list.length === 1 ? t('「{name}」的批注还没有保存。', { name: list[0].fileName }) : t('{n} 个文档的批注还没有保存。', { n: list.length });
@@ -2311,7 +2309,7 @@ async function deletePage(num) {
     if (d.id === activeDocId && state.currentPage > num) state.currentPage -= 1;
     // 批注 not saved yet: those on that page go with it, those after it move up one page
     d.annOps = (d.annOps || []).filter((o) => o.page !== num);
-    const all = new Set([...d.annOps, ...(d.annSteps || []).map((o) => (o.kind === 'drop' ? o.op : o))]);
+    const all = new Set([...d.annOps, ...(d.annSteps || []).flatMap((o) => (o.kind === 'drop' ? [o.op] : o.kind === 'swap' ? [o.from, o.to] : [o]))]);
     for (const o of all) {
       if (o.page > num) o.page -= 1;
       if (o.at !== undefined && o.at >= num - 1) o.at = o.at === num - 1 ? -1 : o.at - 1;   // a deleted one's page
@@ -4541,16 +4539,7 @@ function viewerMenu(num, onThumb, e) {
   const text = onThumb ? '' : selectedPageText();
   const ann = !onThumb && state.mode === 'view' && annAt(e);
   return tidy([
-    ann && { label: t('删除这个批注'), danger: true, run: async () => {
-      const d = activeDoc();
-      if (!d) return;
-      if (ann.pending) {                            // not in the file yet: gone, and Ctrl+Z brings it back
-        d.annOps = d.annOps.filter((o) => o !== ann.pending);
-        d.annSteps.push({ kind: 'drop', op: ann.pending });
-        annChanged(d, false);
-      }
-      else if (await annAllowed(d)) queueAnn({ kind: 'del', ref: ann.id }, d);
-    } },
+    ann && !isFixed(ann) && { label: t('删除这个批注'), danger: true, run: () => annDelete(ann) },
     ann && '-',
     text && { label: t('复制'), key: 'Ctrl+C', run: () => copyText(text) },
     !onThumb && state.mode === 'view' && window.electronAPI && { label: t('框选识别文字'), run: () => startBoxMode() },
@@ -4742,12 +4731,13 @@ async function handleLaunch({ action, files }) {
 }
 /* ---------------- 批注 (annotations) ---------------- */
 // 查看's 批注 bar, as in WPS: 高亮文本 (words selected on the page are highlighted), 区域高亮 (a box dragged over the page),
-// 随意画 (drawn with the mouse), 文字批注 (a note: an icon on the page whose words show when it is clicked) and 文本框 (words
-// written on the page). They are real PDF annotations, so other programs (WPS, Acrobat, browsers) show, print and edit
+// 随意画 (drawn with the mouse), 文字批注 (a note: its words on yellow, on the page) and 文本框 (words written on the page).
+// They are real PDF annotations, so other programs (WPS, Acrobat, browsers) show, print and edit
 // them too. They go into the file only when 保存 (Ctrl+S) is pressed: a mark made by mistake never reaches the file. Until
 // then they are drawn over the page (a deleted one is hidden), the tab shows a dot, and closing the tab or the program
 // asks first. Turns (向左 / 向右旋转) are saved on their own as before; the two never write each other's changes.
-// Right-click one to delete it; Ctrl+Z takes back the last change. The tools sit under 查看 in the left column; another
+// A click on one puts a dashed frame round it: drag it to move it, 删除 or the Delete key deletes it (so does a right-click),
+// 编辑 or a double-click changes a note's words. Ctrl+Z takes back the last change. The tools sit under 查看 in the left column; another
 // screen or 框选识别文字 folds them away. A PDF with a password (rewriting it would drop the password) and a document not
 // on this computer can't take them; a picture has no 批注.
 const ANN_COLORS = [['红色', '#e53935'], ['橙色', '#fb8c00'], ['黄色', '#fdd835'], ['绿色', '#43a047'], ['青色', '#00acc1'], ['蓝色', '#1e88e5'], ['紫色', '#8e24aa']];
@@ -4755,15 +4745,21 @@ const ANN_DEFAULT = { hl: ['#fdd835', 0.5], area: ['#fdd835', 0.5], ink: ['#e539
 // 大小: the pen's thickness and the text's size, in points
 const ANN_SIZE = { ink: { key: 'inkWidth', min: 1, max: 20, def: 2 }, box: { key: 'boxSize', min: 8, max: 72, def: 16 } };
 const ANN_DRAW = ['area', 'ink', 'note', 'box'];  // the tools that draw on the page (高亮文本 selects words instead)
-const ANN_FONT = '"Microsoft YaHei UI", "Microsoft YaHei", "Leelawadee UI", "Segoe UI", sans-serif';
-const NOTE_PT = 20;                                // a note's icon: 20 pt square
+const ANN_FONT = '"Microsoft YaHei UI", "Microsoft YaHei", "Leelawadee UI", "Segoe UI", sans-serif';   // (as .ann-text)
+const NOTE = { back: '#fff2a8', edge: '#d9b93a', ink: '#1d1d1d' };   // 文字批注: its words on yellow
+const NOTE_WIDE = 16;                              // at most 16 times as wide as its letters are high (about 190 pt on A4)
+// The size of its words: 12 pt on an A4 page, in proportion on a larger one (on a mind map a metre wide 12 pt is a speck)
+const noteSize = (vp) => +(12 * Math.max(1, Math.max(vp.width, vp.height) / vp.scale / 842)).toFixed(2);
 // (var: the page's title and toolbars are set up before this part of the script has run)
 var annBarOpen = false;
 var annTool = null;            // 'hl' 'area' 'ink' 'note' 'box', or null
 var annView = null;            // the page shown: { doc, num, page, vp } (vp: pdf.js viewport in CSS pixels)
-var annList = [];              // that page's annotations as pdf.js reads them (right-click, notes)
-var annEditor = null;          // a 文本框 being written: { d, num, vp, x, y, w, size, color, el }
-var annNote = null;            // the note window: { d, num, cm?, ref?, editing }
+var annList = [];              // that page's annotations as pdf.js reads them
+var annEditor = null;          // a 文本框 or 文字批注 being written: { d, num, vp, type, x, y, w, size, color, el, was }
+var annSel = null;             // the one clicked, with a dashed frame: { doc, num, op } (not in the file yet) or { doc, num, ref }
+var annDrag = null;            // ... being moved: { x, y, dx, dy, on, it, shape }
+var annLifted = null;          // ... how the page looks without it (annLift)
+var annPress = null;           // a press on the page that may turn out to be a click
 var annSeq = 0;
 var annPrefCache = null;
 function annPref(key, fallback) {
@@ -4894,81 +4890,184 @@ $('#annPop').addEventListener('input', (e) => {
 $('#annPop').addEventListener('change', () => annPicked($('#annPop').dataset.tool));
 document.addEventListener('mousedown', (e) => {
   if (!$('#annPop').hidden && !e.target.closest('#annPop, .ann-more')) $('#annPop').hidden = true;
-  // (a click on the page with 文字批注 opens a new note, which first keeps this one)
-  if (annNote && !e.target.closest('#annNotePop, .ann-hot') && !(annTool === 'note' && e.target.closest('#annLayer'))) closeNotePop(true);
 }, true);
 
-// The layer over the page: the marks not yet in the file, the notes' click areas, and the drawing tools.
+// The layer over the page: the marks not yet in the file, the notes' words, the frame of the one clicked, and the
+// drawing tools.
 function annDropLayer() {
-  const layer = $('#annLayer');
-  if (layer) layer.remove();
+  for (const el of [$('#annMul'), $('#annLayer')]) if (el) el.remove();
 }
 function buildAnnLayer(doc, num, page) {
-  annDropLayer();
-  annView = null;
-  annList = [];
-  if (state.mode !== 'view' || doc.isImage) { annHint(); return; }
+  const same = annView && annView.doc === doc && annView.num === num;      // drawn again: what was clicked stays so
+  if (state.mode !== 'view' || doc.isImage) { annDropLayer(); annView = annSel = null; annList = []; annHint(); return; }
   const vp = page.getViewport({ scale: state.scale, rotation: viewRotation(page) });
   annView = { doc, num, page, vp };
+  if (!same) { annSel = null; annList = []; }
+  const frame = `viewBox="0 0 ${vp.width} ${vp.height}" preserveAspectRatio="none"`;
   const layer = document.createElement('div');
   layer.className = 'ann-layer' + (ANN_DRAW.includes(annTool) ? ' drawing' : '');
   layer.id = 'annLayer';
-  layer.innerHTML = `<svg viewBox="0 0 ${vp.width} ${vp.height}" preserveAspectRatio="none"><g class="ann-pend"></g><g class="ann-live"></g></svg>`;
+  layer.innerHTML = `<svg ${frame}><g class="ann-pend"></g><g class="ann-live"></g></svg>`;
+  annDropLayer();
+  $('#pageWrap').insertAdjacentHTML('beforeend', `<svg class="ann-mul" id="annMul" ${frame} style="display:none"><g class="ann-pend"></g><g class="ann-live"></g></svg>`);
   $('#pageWrap').appendChild(layer);
   layer.addEventListener('pointerdown', annPointerDown);
-  drawPending();
+  drawMarks();
   annHint();
   page.getAnnotations().then((list) => {
     if (!layer.isConnected) return;
-    const d = activeDoc(), ops = (d && d.doc === doc && d.annOps) || [];
-    const gone = new Set(ops.filter((o) => o.kind === 'del').map((o) => o.ref));
-    annList = list.filter((a) => a.rect && !['Link', 'Widget', 'Popup'].includes(a.subtype) && !gone.has(a.id));
-    for (const a of annList) {
-      if (a.subtype !== 'Text') continue;
-      const edit = ops.filter((o) => o.kind === 'edit' && o.ref === a.id).pop();   // changed, not saved yet
-      const [x0, y0, x1, y1] = vp.convertToViewportRectangle(a.rect);
-      const hot = document.createElement('div');
-      hot.className = 'ann-hot';
-      hot.title = edit ? edit.text : (a.contentsObj && a.contentsObj.str) || '';
-      Object.assign(hot.style, { left: Math.min(x0, x1) / vp.width * 100 + '%', top: Math.min(y0, y1) / vp.height * 100 + '%',
-        width: Math.abs(x1 - x0) / vp.width * 100 + '%', height: Math.abs(y1 - y0) / vp.height * 100 + '%' });
-      hot.addEventListener('pointerdown', (e) => e.stopPropagation());
-      hot.addEventListener('click', (e) => { e.stopPropagation(); openNotePop({ ref: a.id, text: hot.title }, hot.getBoundingClientRect()); });
-      layer.appendChild(hot);
-    }
+    annList = list.filter((a) => a.rect && !['Link', 'Widget', 'Popup'].includes(a.subtype) && (a.subtype === 'Text' || !isFixed({ ref: a.id })));
+    drawMarks();
   }).catch(() => {});
 }
-// What is drawn but not yet in the file
-function drawPending() {
-  const layer = $('#annLayer'), d = activeDoc();
-  if (!layer || !annView || !d) return;
-  const { vp, num } = annView;
-  const P = (x, y) => vp.convertToViewportPoint(x, y).map((n) => n.toFixed(1)).join(',');
-  let out = '';
-  for (const op of d.annOps || []) {
-    if (op.kind === 'restore' && op.look && op.look.page === num) {
-      const [a, b, c] = [op.look.tl, op.look.tr, op.look.bl].map(([x, y]) => vp.convertToViewportPoint(x, y));
-      out += `<image href="${op.look.src}" width="1" height="1" preserveAspectRatio="none" transform="matrix(${b[0] - a[0]} ${b[1] - a[1]} ${c[0] - a[0]} ${c[1] - a[1]} ${a[0]} ${a[1]})"/>`;
-      continue;
-    }
-    if (op.kind !== 'add' || op.page !== num) continue;
-    if (op.type === 'hl' || op.type === 'area') {
-      for (const q of op.quads) out += `<polygon class="ann-hl" fill="${op.color}" opacity="${op.opacity}" points="${P(q[0], q[1])} ${P(q[2], q[3])} ${P(q[6], q[7])} ${P(q[4], q[5])}"/>`;
-    } else if (op.type === 'ink') {
-      const pts = [];
-      for (let i = 0; i < op.points.length; i += 2) pts.push(P(op.points[i], op.points[i + 1]));
-      out += `<polyline fill="none" stroke="${op.color}" opacity="${op.opacity}" stroke-width="${op.width * vp.scale}" stroke-linecap="round" stroke-linejoin="round" points="${pts.join(' ')}"/>`;
-    } else {
-      const c = cmCorners(op.cm);              // bottom-left, bottom-right, top-left, top-right
-      const box = `${P(c[0], c[1])} ${P(c[2], c[3])} ${P(c[6], c[7])} ${P(c[4], c[5])}`;
-      if (op.type === 'note') out += `<polygon fill="#fbd140" stroke="#735400" stroke-width="1" points="${box}"/>`;
-      else {
-        const [x, y] = vp.convertToViewportPoint(c[4], c[5]), fs = op.size * vp.scale, pad = op.size * 0.15 * vp.scale;
-        out += `<g opacity="${op.opacity}">` + op.lines.map((line, i) => `<text x="${x + pad}" y="${y + pad + (i + 0.5) * fs * 1.3}" dominant-baseline="middle" font-size="${fs}" fill="${op.color}" style="font-family:${escapeHtml(ANN_FONT)}">${escapeHtml(line)}</text>`).join('') + '</g>';
-      }
-    }
+// An annotation in the file as it is now, when a change not saved yet gives it another look or place (or null)
+const shapeOf = (ops, ref) => ops.reduce((was, o) => (o.ref === ref && (o.shape || o.as)) || was, null);
+// Everything on this page that can be clicked: { op } made here and not in the file yet, { ref, a } in the file; shape: what
+// is drawn over the page for it (null: the page itself shows it); rect: where it is, in the page's own coordinates
+function annItems() {
+  const d = activeDoc();
+  if (!annView || !d || d.doc !== annView.doc) return [];
+  const ops = d.annOps || [], gone = new Set(ops.filter((o) => o.kind === 'del').map((o) => o.ref));
+  return ops.filter((o) => o.kind === 'add' && !o.taken && o.page === annView.num).map((op) => ({ op, shape: op, rect: shapeBox(op) }))
+    .concat(annList.filter((a) => !gone.has(a.id)).map((a) => {
+      const shape = shapeOf(ops, a.id);
+      return { ref: a.id, a, shape, rect: shape ? shapeBox(shape) : a.rect };
+    }));
+}
+function annChosen() {
+  if (!annSel || !annView || annSel.doc !== annView.doc || annSel.num !== annView.num) return null;
+  return annItems().find((it) => (annSel.op ? it.op === annSel.op : it.ref === annSel.ref)) || null;
+}
+// (one written straight into its page's list, without a number of its own, can't be changed here; a note is still read)
+const isFixed = (it) => !!it.ref && !/^\d+R\d*$/.test(it.ref);
+const sameMark = (a, b) => !!(a && b) && (a.op ? a.op === b.op : a.ref === b.ref);
+// 文字批注 made here: a text box on this yellow. Those made up to 3.4 are PDF notes, which other programs show as a small
+// icon: here their words are shown on the page as well. (Other programs' notes: when they are clicked.)
+const isNoteBox = (a) => a.subtype === 'FreeText' && !!a.color && [...a.color].join() === hexRgb(NOTE.back).map((v) => Math.round(v * 255)).join();
+const isOldNote = (a) => a.subtype === 'Text' && !!a.color && [...a.color].join() === '251,209,64';
+// One in the file is a picture of its words, which a screen shows blurred: it is drawn once more over it, sharp (null: it
+// stands another way up, or was written with other fonts)
+function noteOf(a) {
+  const { vp } = annView, text = (a.contentsObj && a.contentsObj.str) || '';
+  if (!isNoteBox(a) || !text) return null;
+  if (a.noteTurn !== vp.rotation) {
+    const [x0, y0, x1, y1] = vp.convertToViewportRectangle(a.rect), n = noteShape(text, vp, Math.min(x0, x1), Math.min(y0, y1));
+    const [l, b, r, t2] = shapeBox(n);
+    a.noteTurn = vp.rotation;
+    a.noteShape = Math.abs(r - l - (a.rect[2] - a.rect[0])) < 1.5 && Math.abs(t2 - b - (a.rect[3] - a.rect[1])) < 1.5 ? { ...n, rect: [...a.rect] } : null;
   }
-  layer.querySelector('.ann-pend').innerHTML = out;
+  return a.noteShape;
+}
+const isNote = (it) => (it.op ? it.op.type === 'note' : it.a.subtype === 'Text' || isNoteBox(it.a));
+function annWords(it) {
+  if (it.op) return it.op.text || '';
+  const edit = (activeDoc().annOps || []).filter((o) => o.kind === 'edit' && o.ref === it.ref).pop();
+  return edit ? (edit.as ? edit.as.text || '' : edit.text) : (it.a.contentsObj && it.a.contentsObj.str) || '';
+}
+function drawMarks() {
+  const layer = $('#annLayer'), mul = $('#annMul'), d = activeDoc();
+  if (!layer || !annView || !d) return;
+  const { vp, num } = annView, marks = new Map();
+  for (const op of d.annOps || []) {
+    if (op.kind === 'del') marks.delete(op.ref);
+    else if (op.kind === 'restore') { if (op.look && op.look.page === num) marks.set(op.ref, op.look); }
+    else if (op.page === num && (op.kind === 'add' || op.shape || op.as)) marks.set(op.kind === 'add' ? op : op.ref, op.shape || op.as || op);
+  }
+  for (const it of annItems()) if (it.a && !it.shape && noteOf(it.a)) marks.set(it.ref, noteOf(it.a));
+  const was = annEditor && annEditor.was, moving = annDrag && annDrag.on ? annDrag.it : null;
+  if (was) marks.delete(was.op || was.ref);          // (being written again: the text box shows it)
+  if (moving && moving.ref && !marks.has(moving.ref)) marks.set(moving.ref, annDrag.shape);
+  const out = { over: '', mul: '' };
+  for (const [key, shape] of marks) out[shape.quads ? 'mul' : 'over'] += `<g${moving && key === (moving.op || moving.ref) ? ' class="ann-moving"' : ''}>${shapeSvg(shape, vp)}</g>`;
+  for (const [root, html] of [[layer, out.over], [mul, out.mul]]) {
+    const g = root.querySelector('.ann-pend');
+    if (g.drawn !== html) { g.innerHTML = html; g.drawn = html; }      // (pictures drawn anew would blink)
+  }
+  mul.style.display = out.mul ? '' : 'none';
+  // the words of the notes that are only an icon in the file, and the frame
+  layer.querySelectorAll('.ann-words, .ann-sel').forEach((el) => el.remove());
+  const chosen = annChosen();
+  if (annSel && !chosen && !(annSel.ref && !annList.length)) annSel = null;
+  let around = null;
+  for (const it of annItems()) {
+    if (!it.a || it.a.subtype !== 'Text' || (was && was.ref === it.ref) || !(isOldNote(it.a) || sameMark(it, chosen))) continue;
+    const text = annWords(it), [x0, y0, x1, y1] = vp.convertToViewportRectangle(it.rect), s = vp.scale;
+    if (!text.trim()) continue;
+    const el = document.createElement('div');
+    el.className = 'ann-words ann-text' + (sameMark(it, moving) ? ' ann-moving' : '');
+    el.dataset.ref = it.ref;
+    el.textContent = text;
+    const size = noteSize(vp);
+    Object.assign(el.style, { fontSize: size * s + 'px', padding: size * 0.4 * s + 'px', maxWidth: size * NOTE_WIDE * s + 'px',
+      minWidth: Math.abs(x1 - x0) + 'px', minHeight: Math.abs(y1 - y0) + 'px', top: Math.min(y0, y1) / vp.height * 100 + '%' });
+    layer.appendChild(el);
+    el.style.left = Math.max(0, Math.min(Math.min(x0, x1), vp.width - el.offsetWidth)) / vp.width * 100 + '%';
+    if (sameMark(it, chosen)) around = [el.offsetLeft, el.offsetTop, el.offsetLeft + el.offsetWidth, el.offsetTop + el.offsetHeight];
+  }
+  if (chosen && !annEditor) drawFrame(layer, chosen, around || vp.convertToViewportRectangle(chosen.rect));
+  if (moving) annDragShow();
+}
+// The dashed frame of the one clicked: dragged, it moves it; 编辑 (a note) and 删除 stand above it.
+function drawFrame(layer, it, [x0, y0, x1, y1]) {
+  const { vp } = annView, pct = (v, of) => v / of * 100 + '%';
+  const el = document.createElement('div');
+  el.className = 'ann-sel';
+  Object.assign(el.style, { left: pct(Math.min(x0, x1), vp.width), top: pct(Math.min(y0, y1), vp.height),
+    width: pct(Math.abs(x1 - x0), vp.width), height: pct(Math.abs(y1 - y0), vp.height) });
+  layer.appendChild(el);
+  if (isFixed(it)) return;
+  el.title = t('拖动可以移动，按 Delete 删除');
+  const bar = document.createElement('div');
+  bar.className = 'ann-sel-bar';
+  const add = (label, run, cls = '') => {
+    const b = document.createElement('button');
+    b.className = 'btn small ' + cls;
+    b.textContent = label;
+    b.addEventListener('click', run);
+    bar.appendChild(b);
+  };
+  if (isNote(it)) add(t('编辑'), () => annEdit(it));
+  add(t('删除'), () => annDelete(it), 'danger');
+  el.appendChild(bar);
+  el.addEventListener('pointerdown', annDragStart);
+  el.addEventListener('dblclick', (e) => { if (isNote(it) && !e.target.closest('.ann-sel-bar')) annEdit(it); });
+  const st = stageEl.getBoundingClientRect(), r = bar.getBoundingClientRect();      // (kept on screen)
+  if (r.top < st.top) bar.classList.add('below');
+  if (r.right > st.left + stageEl.clientWidth) bar.classList.add('right');
+}
+
+// A mark's look and place, to draw it, find it and move it: what 批注 made here are ({ type, quads | points | cm, … }), or a
+// picture of one in the file ({ type: 'pic', src, tl, tr, bl }). rect: the place of one from the file, as the file has it.
+function shapeBox(s) {
+  if (s.rect) return s.rect;
+  const p = s.quads ? s.quads.flat() : s.points || (s.cm ? cmCorners(s.cm) : [...s.tl, ...s.tr, ...s.bl]);
+  const xs = p.filter((_, i) => i % 2 === 0), ys = p.filter((_, i) => i % 2 === 1), pad = s.points ? s.width / 2 : 0;
+  return [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad];
+}
+function shiftShape(s, dx, dy) {
+  const go = (p) => p.map((v, i) => v + (i % 2 ? dy : dx)), out = { ...s };
+  if (s.quads) out.quads = s.quads.map(go);
+  if (s.cm) out.cm = [...s.cm.slice(0, 4), s.cm[4] + dx, s.cm[5] + dy];
+  for (const k of ['points', 'tl', 'tr', 'bl', 'rect']) if (s[k]) out[k] = go(s[k]);
+  return out;
+}
+const boxPad = (s) => s.size * (s.type === 'note' ? 0.4 : 0.15);
+function shapeSvg(s, vp) {
+  const at = (x, y) => vp.convertToViewportPoint(x, y), P = (x, y) => at(x, y).map((n) => n.toFixed(1)).join(',');
+  if (s.quads) return s.quads.map((q) => `<polygon fill="${s.color}" opacity="${s.opacity}" points="${P(q[0], q[1])} ${P(q[2], q[3])} ${P(q[6], q[7])} ${P(q[4], q[5])}"/>`).join('');
+  if (s.points) {
+    const pts = [];
+    for (let i = 0; i < s.points.length; i += 2) pts.push(P(s.points[i], s.points[i + 1]));
+    return `<polyline fill="none" stroke="${s.color}" opacity="${s.opacity}" stroke-width="${s.width * vp.scale}" stroke-linecap="round" stroke-linejoin="round" points="${pts.join(' ')}"/>`;
+  }
+  const c = s.cm && cmCorners(s.cm);                 // bottom-left, bottom-right, top-left, top-right
+  const [a, b, d] = (c ? [[c[4], c[5]], [c[6], c[7]], [c[0], c[1]]] : [s.tl, s.tr, s.bl]).map(([x, y]) => at(x, y));
+  const onto = (w, h) => `transform="matrix(${(b[0] - a[0]) / w} ${(b[1] - a[1]) / w} ${(d[0] - a[0]) / h} ${(d[1] - a[1]) / h} ${a[0]} ${a[1]})"`;
+  if (s.src) return `<image href="${s.src}" width="1" height="1" preserveAspectRatio="none" ${onto(1, 1)}/>`;
+  const note = s.type === 'note', pad = boxPad(s), line = s.size / 12;
+  return `<g opacity="${s.opacity}" ${onto(s.wPt, s.hPt)}>` +
+    (note ? `<rect x="${line / 2}" y="${line / 2}" width="${s.wPt - line}" height="${s.hPt - line}" fill="${NOTE.back}" stroke="${NOTE.edge}" stroke-width="${line}"/>` : '') +
+    s.lines.map((line, i) => `<text x="${pad}" y="${pad + (i + 0.5) * s.size * 1.3}" dominant-baseline="middle" font-size="${s.size}" fill="${note ? NOTE.ink : s.color}" style="white-space:pre;text-rendering:geometricPrecision;font-family:${escapeHtml(ANN_FONT)}">${escapeHtml(line)}</text>`).join('') + '</g>';
 }
 const cmCorners = (m) => [m[4], m[5], m[0] + m[4], m[1] + m[5], m[2] + m[4], m[3] + m[5], m[0] + m[2] + m[4], m[1] + m[3] + m[5]];
 // The unit square on the page whose corners are these points as shown (top-left, top-right, bottom-left, in CSS pixels):
@@ -4990,24 +5089,81 @@ function queueAnn(op, d = activeDoc(), undo = false) {
 // A deleted annotation as it looked on the page (a picture of that part of it, and where it was): drawn there again
 // when Ctrl+Z puts it back after it was saved, until the next 保存 writes it back in.
 function annLook(ref) {
-  const a = annView && annList.find((x) => x.id === ref), c = $('#pageCanvas');
-  if (!a || !c.width) return null;
-  const { vp, num } = annView, k = c.width / vp.width;
+  const it = annItems().find((x) => x.ref === ref);
+  if (!it) return null;
+  const look = it.shape || annCrop(it.a, 2);
+  return look && { ...look, page: annView.num };
+}
+function annCrop(a, pad) {
+  const c = $('#pageCanvas'), { vp } = annView, k = c.width / vp.width;
+  if (!c.width) return null;
   const [x0, y0, x1, y1] = vp.convertToViewportRectangle(a.rect);
-  const l = Math.max(0, Math.min(x0, x1) - 2), tp = Math.max(0, Math.min(y0, y1) - 2);
-  const w = Math.min(vp.width - l, Math.abs(x1 - x0) + 4), h = Math.min(vp.height - tp, Math.abs(y1 - y0) + 4);
+  const l = Math.max(0, Math.min(x0, x1) - pad), tp = Math.max(0, Math.min(y0, y1) - pad);
+  const w = Math.min(vp.width - l, Math.abs(x1 - x0) + 2 * pad), h = Math.min(vp.height - tp, Math.abs(y1 - y0) + 2 * pad);
   if (w < 1 || h < 1) return null;
   const out = document.createElement('canvas');
   out.width = Math.max(1, Math.round(w * k));
   out.height = Math.max(1, Math.round(h * k));
   out.getContext('2d').drawImage(c, l * k, tp * k, w * k, h * k, 0, 0, out.width, out.height);
-  const src = out.toDataURL('image/png');
-  out.width = out.height = 0;
-  return { src, page: num, tl: vp.convertToPdfPoint(l, tp), tr: vp.convertToPdfPoint(l + w, tp), bl: vp.convertToPdfPoint(l, tp + h) };
+  return picShape(out, l, tp, w, h, a);
+}
+function picShape(canvas, l, tp, w, h, a) {          // (l, tp, w, h: where it is on the page, in CSS pixels)
+  const { vp } = annView, src = canvas.toDataURL('image/png');
+  canvas.width = canvas.height = 0;
+  return { type: 'pic', src, rect: [...a.rect], tl: vp.convertToPdfPoint(l, tp), tr: vp.convertToPdfPoint(l + w, tp), bl: vp.convertToPdfPoint(l, tp + h) };
+}
+// One in the file is part of the page's picture. To move it, the page around it is drawn once more without it: what
+// differs is the annotation itself (shape), and the page as it looks behind it is there when it goes (annPatch).
+async function annLift(it) {
+  const { page, vp, doc } = annView, canvas = $('#pageCanvas'), { a } = it, note = isNoteBox(a);
+  const k = Math.min(window.devicePixelRatio || 1, 2), pad = note ? 0 : 2;
+  const [x0, y0, x1, y1] = vp.convertToViewportRectangle(a.rect).map((v) => v * k);
+  const l = Math.max(0, Math.floor(Math.min(x0, x1)) - pad), tp = Math.max(0, Math.floor(Math.min(y0, y1)) - pad);
+  const w = Math.min(canvas.width, Math.ceil(Math.max(x0, x1)) + pad) - l, h = Math.min(canvas.height, Math.ceil(Math.max(y0, y1)) + pad) - tp;
+  if (w < 1 || h < 1) return null;
+  const before = canvas.getContext('2d').getImageData(l, tp, w, h);
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  await page.render({ canvasContext: g, viewport: page.getViewport({ scale: vp.scale * k, rotation: vp.rotation, offsetX: -l, offsetY: -tp }), ...annRenderOpts(doc, a.id) }).promise;
+  if (!annView || annView.doc !== doc) return null;
+  const without = g.getImageData(0, 0, w, h), W = before.data, B = without.data;
+  const lifted = { ref: a.id, canvas, l, tp, before, without, shape: noteOf(a) };
+  if (lifted.shape) return lifted;
+  if (a.subtype === 'Highlight' && a.quadPoints) {   // its colour, as it shows on the light parts of the page
+    const sum = [0, 0, 0];
+    let n = 0;
+    for (let i = 0; i < W.length; i += 4) {
+      if (Math.min(B[i], B[i + 1], B[i + 2]) < 200 || Math.abs(W[i] - B[i]) + Math.abs(W[i + 1] - B[i + 1]) + Math.abs(W[i + 2] - B[i + 2]) < 6) continue;
+      for (let j = 0; j < 3; j++) sum[j] += Math.min(1, W[i + j] / B[i + j]);
+      n++;
+    }
+    c.width = c.height = 0;
+    const rgb = n ? sum.map((v) => Math.round(v / n * 255)) : [...(a.color || [253, 216, 53])];
+    lifted.shape = { type: 'hl', quads: a.quadPoints.map((q) => q.flatMap((pt) => [pt.x, pt.y])), color: `rgb(${rgb.join()})`, opacity: n ? 1 : 0.5, rect: [...a.rect] };
+    return lifted;
+  }
+  const out = g.createImageData(w, h), D = out.data;
+  for (let i = 0; i < W.length; i += 4) {
+    let see = note ? 1 : 0;                          // the least cover that turns the page behind it into what is seen
+    if (!note) for (let j = i; j < i + 3; j++) see = Math.max(see, W[j] > B[j] ? (W[j] - B[j]) / (255 - B[j]) : B[j] ? (B[j] - W[j]) / B[j] : 0);
+    if (see < 0.02) continue;
+    for (let j = i; j < i + 3; j++) D[j] = (W[j] - (1 - see) * B[j]) / see;
+    D[i + 3] = see * 255;
+  }
+  g.putImageData(out, 0, 0);
+  lifted.shape = picShape(c, l / k, tp / k, w / k, h / k, a);
+  return lifted;
+}
+// On the page at once, before it is drawn again: gone from there (or back)
+function annPatch(back) {
+  const up = annLifted;
+  if (up && up.canvas === $('#pageCanvas')) up.canvas.getContext('2d').putImageData(back ? up.before : up.without, up.l, up.tp);
 }
 // After a change not yet saved: drawn, 保存 and the tab's dot follow; a deleted or changed one draws the page again.
 function annChanged(d, redraw) {
-  drawPending();
+  drawMarks();
   syncSaveBtn();
   renderTabs();
   if (redraw && d.id === activeDocId && state.mode === 'view') renderMainPage(state.currentPage, false, { keep: true });
@@ -5021,15 +5177,119 @@ function syncSaveBtn() {
   const any = docs.some(hasUnsaved);
   if (window.electronAPI && any !== syncSaveBtn.told) { syncSaveBtn.told = any; window.electronAPI.setUnsaved(any); }
 }
-// What pdf.js is to leave out when it draws a page: the annotations deleted but not saved yet.
-function annRenderOpts(doc) {
+// What pdf.js is to leave out when it draws a page: the annotations deleted, moved or written again but not saved yet
+// (also: one more).
+function annRenderOpts(doc, also) {
   const d = docs.find((x) => x.doc === doc);
-  const gone = d ? (d.annOps || []).filter((o) => o.kind === 'del').map((o) => o.ref) : [];
+  const gone = d ? (d.annOps || []).filter((o) => o.kind === 'del' || o.shape || o.as).map((o) => o.ref) : [];
+  if (also) gone.push(also);
   if (!gone.length && !doc.annHidden) return {};
   for (const ref of doc.annHidden || []) if (!gone.includes(ref)) doc.annotationStorage.setValue(ref, { noView: false });
   for (const ref of gone) doc.annotationStorage.setValue(ref, { noView: true });
   doc.annHidden = gone;
   return { annotationMode: pdfjsLib.AnnotationMode.ENABLE_STORAGE };
+}
+
+// A click on one picks it: a dashed frame to move it by, or delete it (the Delete key, 删除, or a right-click). A click
+// elsewhere on the page, or Esc, lets it go.
+function annSelect(it) {
+  annSel = it ? { doc: annView.doc, num: annView.num, op: it.op, ref: it.ref } : null;
+  annLifted = null;
+  drawMarks();
+  if (!it || !it.ref || it.shape) return;
+  const sel = annSel;
+  sel.lifting = annLift(it).catch(() => null);
+  sel.lifting.then((up) => {
+    if (!up || annSel !== sel) return;
+    annLifted = up;
+    if (annDrag && annDrag.on && annDrag.it.ref === up.ref && !annDrag.it.shape) { annDrag.shape = up.shape; annPatch(); drawMarks(); }
+  });
+}
+document.addEventListener('pointerdown', (e) => {
+  annPress = null;
+  if (e.button !== 0 || state.mode !== 'view' || !annView || annEditor || !e.target.closest('#stage') || e.target.closest('.ann-sel, .ann-edit, #boxLayer')) return;
+  if (ANN_DRAW.includes(annTool) && e.target.closest('#annLayer')) return;      // (annPointerDown sees to it)
+  annPress = { x: e.clientX, y: e.clientY, on: e.target };
+}, true);
+document.addEventListener('pointerup', (e) => {
+  const p = annPress;
+  annPress = null;
+  if (!p || !annView || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 3) return;   // (dragged: words selected, or the page moved)
+  const it = annAt(e, p.on);
+  if (it || annSel) annSelect(it);
+}, true);
+function annDragStart(e) {
+  e.stopPropagation();
+  if (e.button !== 0 || e.target.closest('.ann-sel-bar')) return;
+  e.preventDefault();
+  const it = annChosen();
+  if (it) annDrag = { x: e.clientX, y: e.clientY, dx: 0, dy: 0, on: false, it, shape: null };
+}
+// (on the document: the frame itself is made anew when the page is drawn again meanwhile)
+document.addEventListener('pointermove', (e) => {
+  const g = annDrag, layer = $('#annLayer');
+  if (!g || g.done || !layer || !annView) return;
+  const { vp } = annView, k = vp.width / layer.getBoundingClientRect().width;
+  if (!g.on) {
+    if (Math.hypot(e.clientX - g.x, e.clientY - g.y) < 3) return;
+    g.on = true;
+    if (g.it.ref && !g.it.shape) { g.shape = annLifted ? annLifted.shape : noteOf(g.it.a) || annCrop(g.it.a, 0) || { type: 'pic', src: '', tl: [0, 0], tr: [0, 0], bl: [0, 0], rect: g.it.rect }; annPatch(); }
+    drawMarks();
+  }
+  const [x0, y0, x1, y1] = vp.convertToViewportRectangle(g.it.rect);                // (it stays on the page)
+  const within = (v, a, b, size) => Math.max(Math.min(0, -Math.min(a, b)), Math.min(Math.max(0, size - Math.max(a, b)), v));
+  g.dx = within((e.clientX - g.x) * k, x0, x1, vp.width);
+  g.dy = within((e.clientY - g.y) * k, y0, y1, vp.height);
+  annDragShow();
+});
+function annDragShow() {
+  const { dx, dy } = annDrag, layer = $('#annLayer');
+  for (const g of $('#pageWrap').querySelectorAll('g.ann-moving')) g.setAttribute('transform', `translate(${dx} ${dy})`);
+  for (const el of layer.querySelectorAll('.ann-words.ann-moving, .ann-sel')) el.style.transform = `translate(${dx}px, ${dy}px)`;
+}
+async function annDragEnd(cancel, e) {
+  const g = annDrag;
+  if (!g || g.done) return;
+  if (!annView) { annDrag = null; return; }           // (another document came to the front meanwhile)
+  g.done = true;
+  const d = activeDoc(), { vp, num } = annView, { it } = g;
+  const ok = g.on && !cancel && (g.dx || g.dy) && !(it.op && it.op.taken) && (it.op || (await annAllowed(d)));
+  annDrag = null;
+  if (!g.on) {                                        // a click: perhaps on a smaller one inside this frame
+    const under = !cancel && e && annAt(e);
+    if (under && !sameMark(under, it)) annSelect(under);
+    return;
+  }
+  if (!ok || d !== activeDoc()) { if (it.ref && !it.shape) annPatch(true); drawMarks(); return; }
+  const o = vp.convertToPdfPoint(0, 0), n = vp.convertToPdfPoint(g.dx, g.dy), by = [n[0] - o[0], n[1] - o[1]];
+  if (it.op) { annSwap(d, it.op, shiftShape(it.op, ...by)); return; }
+  const op = { kind: 'move', ref: it.ref, page: num, dx: by[0], dy: by[1], shape: shiftShape(it.shape || g.shape, ...by) };
+  if (!it.shape && !annLifted && annSel && annSel.lifting) annSel.lifting.then((up) => { if (up) { op.shape = shiftShape(up.shape, ...by); drawMarks(); } });   // (let go before it was ready)
+  queueAnn(op, d);
+}
+document.addEventListener('pointerup', (e) => annDragEnd(false, e));
+document.addEventListener('pointercancel', () => annDragEnd(true));
+// One not in the file yet, moved or written again: the new one takes its place, and Ctrl+Z brings the old one back
+function annSwap(d, from, to) {
+  to.uid = ++annSeq;
+  d.annOps = d.annOps.map((o) => (o === from ? to : o));
+  d.annSteps.push({ kind: 'swap', from, to });
+  if (annSel && annSel.op === from) annSel.op = to;
+  annChanged(d, false);
+}
+async function annDelete(it) {
+  const d = activeDoc();
+  if (!d || !it || isFixed(it)) return;
+  if (it.op) {                                        // not in the file yet: gone, and Ctrl+Z brings it back
+    if (it.op.taken) return;
+    d.annOps = d.annOps.filter((o) => o !== it.op);
+    d.annSteps.push({ kind: 'drop', op: it.op });
+    annChanged(d, false);
+  } else if (await annAllowed(d)) {
+    const look = annLook(it.ref);
+    if (!it.shape && annLifted && annLifted.ref === it.ref) annPatch();
+    queueAnn({ kind: 'del', ref: it.ref, look }, d);
+  }
 }
 
 function annPointerDown(e) {
@@ -5039,14 +5299,15 @@ function annPointerDown(e) {
   if (annEditor) { commitBoxEditor(); return; }     // a click away from the text box finishes it
   const layer = e.currentTarget, { vp, num } = annView, tool = annTool;
   const at = (ev) => { const r = layer.getBoundingClientRect(); return [Math.min(Math.max(ev.clientX - r.left, 0), r.width) * vp.width / r.width, Math.min(Math.max(ev.clientY - r.top, 0), r.height) * vp.height / r.height]; };
-  const start = at(e);
+  const start = at(e), hit = annAt(e, e.target);      // a click on one picks it, whatever the tool
   if (tool === 'note') {
-    const s = NOTE_PT * vp.scale, [x, y] = start;
-    openNotePop({ cm: screenSquare(vp, [x, y], [x + s, y], [x, y + s]), num }, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY });
+    if (hit) { annSelect(hit); annDragStart(e); }
+    else if (annSel) annSelect(null);
+    else openBoxEditor('note', ...start);
     return;
   }
   layer.setPointerCapture(e.pointerId);
-  const live = layer.querySelector('.ann-live');
+  const mul = $('#annMul'), live = (tool === 'area' ? mul : layer).querySelector('.ann-live');
   const pts = [start];
   const move = (ev) => {
     const p = at(ev);
@@ -5059,7 +5320,8 @@ function annPointerDown(e) {
       pts[1] = p;
       const [x0, y0] = start;
       const box = `x="${Math.min(x0, p[0])}" y="${Math.min(y0, p[1])}" width="${Math.abs(p[0] - x0)}" height="${Math.abs(p[1] - y0)}"`;
-      live.innerHTML = tool === 'area' ? `<rect class="ann-hl" fill="${annColor('area')}" opacity="${annOpacity('area')}" ${box}/>` : `<rect class="ann-drag" ${box}/>`;
+      if (tool === 'area') mul.style.display = '';
+      live.innerHTML = tool === 'area' ? `<rect fill="${annColor('area')}" opacity="${annOpacity('area')}" ${box}/>` : `<rect class="ann-drag" ${box}/>`;
     }
   };
   const up = (ev) => {
@@ -5068,6 +5330,7 @@ function annPointerDown(e) {
     layer.removeEventListener('pointercancel', up);
     live.innerHTML = '';
     if (ev.type === 'pointercancel') return;
+    if ((hit || annSel) && pts.every((p) => Math.hypot(p[0] - start[0], p[1] - start[1]) < 4)) { annSelect(hit); return; }
     const P = (x, y) => vp.convertToPdfPoint(x, y);
     if (tool === 'ink') {
       if (pts.length === 1) pts.push([start[0] + 0.5, start[1] + 0.5]);   // a click: a dot
@@ -5081,7 +5344,7 @@ function annPointerDown(e) {
       queueAnn({ kind: 'add', type: 'area', page: num, color: annColor('area'), opacity: annOpacity('area'), quads: [[...P(l, tp), ...P(r, tp), ...P(l, b), ...P(r, b)]] });
     } else {                                        // 文本框: dragged to a width, or a click for a box 200 pt wide
       const wide = r - l >= 24;
-      openBoxEditor(wide ? l : start[0], wide ? tp : start[1], wide ? r - l : Math.min(200 * vp.scale, vp.width - start[0]));
+      openBoxEditor('box', wide ? l : start[0], wide ? tp : start[1], wide ? r - l : Math.min(200 * vp.scale, vp.width - start[0]));
     }
   };
   layer.addEventListener('pointermove', move);
@@ -5115,18 +5378,35 @@ document.addEventListener('mouseup', (e) => {
   setTimeout(() => { if (annTool === 'hl' && selectedPageText()) highlightSelection(); }, 0);
 });
 
-// 文本框: written in place; it goes into the file when the writing is done (a click elsewhere, Ctrl+Enter)
-function openBoxEditor(x, y, w) {
+// 文本框 and 文字批注: written in place, on the page; kept when the writing is done (a click elsewhere, Ctrl+Enter).
+// A note is as wide as its words (up to NOTE_WIDE) and grows with them. was: the one written again (annEdit).
+function openBoxEditor(type, x, y, w, was) {
   commitBoxEditor();
-  const { vp, num } = annView, size = annSize('box'), color = annColor('box'), opacity = annOpacity('box');
+  const { vp, num } = annView, note = type === 'note', s = vp.scale;
+  const size = note ? noteSize(vp) : annSize('box'), color = note ? NOTE.back : annColor('box'), opacity = note ? 1 : annOpacity('box');
   const ta = document.createElement('textarea');
-  ta.className = 'ann-edit';
+  ta.className = 'ann-edit ann-text' + (note ? ' note' : '');
   ta.id = 'annBoxEdit';
-  ta.placeholder = t('输入文字');
-  Object.assign(ta.style, { left: x / vp.width * 100 + '%', top: y / vp.height * 100 + '%', width: w / vp.width * 100 + '%',
-    fontSize: size * vp.scale + 'px', padding: size * 0.15 * vp.scale + 'px', color, fontFamily: ANN_FONT, opacity: Math.max(0.3, opacity) });
+  ta.rows = 1;                                       // (as high as its words)
+  ta.placeholder = note ? t('写下批注…') : t('输入文字');
+  ta.value = was ? was.text : '';
+  const ed = { d: activeDoc(), num, vp, type, x, y, w, size, color, opacity, el: ta, was };
+  Object.assign(ta.style, { left: x / vp.width * 100 + '%', top: y / vp.height * 100 + '%', fontSize: size * s + 'px', padding: Math.max(0, boxPad(ed) * s - 1) + 'px',   // (1: its border)
+    color: note ? NOTE.ink : color, opacity: Math.max(0.3, opacity) });
   $('#pageWrap').appendChild(ta);
-  const fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+  const fit = () => {
+    if (note) {                                      // (moved aside where the page ends)
+      const b = noteBox(ta.value || ta.placeholder, size);
+      ed.w = b.wPt * s;
+      ed.x = Math.max(0, Math.min(x, vp.width - ed.w));
+      ed.y = Math.max(0, Math.min(y, vp.height - b.hPt * s));
+      ta.style.left = ed.x / vp.width * 100 + '%';
+      ta.style.top = ed.y / vp.height * 100 + '%';
+    }
+    ta.style.width = ed.w / vp.width * 100 + '%';
+    ta.style.height = 'auto';
+    ta.style.height = ta.scrollHeight + 2 + 'px';
+  };
   fit();
   ta.addEventListener('input', fit);
   ta.addEventListener('blur', () => commitBoxEditor());
@@ -5134,118 +5414,117 @@ function openBoxEditor(x, y, w) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); commitBoxEditor(true); }
     else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); commitBoxEditor(); }
   });
-  annEditor = { d: activeDoc(), num, vp, x, y, w, size, color, opacity, el: ta };
+  annEditor = ed;
+  drawMarks();
   setTimeout(() => ta.focus(), 0);
 }
-let measureCtx = null;
-function wrapText(text, font, width) {
-  measureCtx = measureCtx || document.createElement('canvas').getContext('2d');
-  measureCtx.font = font;
-  const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-  const out = [];
+// A note's lines and its size round them, in points
+function noteBox(text, size) {
+  const pad = boxPad({ type: 'note', size });
+  const { lines, wide } = wrapText(text, size, size * NOTE_WIDE - 2 * pad);
+  return { size, lines, wPt: Math.max(size * 3, Math.ceil(wide + 2 * pad + size / 12)), hPt: lines.length * size * 1.3 + 2 * pad };
+}
+function noteShape(text, vp, x, y) {
+  const b = noteBox(text, noteSize(vp));
+  return { type: 'note', color: NOTE.back, opacity: 1, text, ...b, cm: screenSquare(vp, [x, y], [x + b.wPt * vp.scale, y], [x, y + b.hPt * vp.scale]) };
+}
+async function annEdit(it) {
+  const d = activeDoc();
+  if (!d || annEditor || (it.op ? it.op.taken : !(await annAllowed(d)))) return;
+  const { vp } = annView, [x0, y0, x1, y1] = vp.convertToViewportRectangle(it.rect);
+  if (it.ref && !it.shape) annPatch();               // (behind the box it is written in)
+  annSel = null;
+  openBoxEditor('note', Math.min(x0, x1), Math.min(y0, y1), 0, { ...it, text: annWords(it) });
+}
+// The lines of a text, broken where the text box breaks them while it is written (the browser's own rules: Thai has no
+// spaces between its words), and how wide the widest is.
+function wrapText(text, size, width) {
+  const el = document.createElement('div'), seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' }), r = document.createRange();
+  el.className = 'ann-text';
+  Object.assign(el.style, { position: 'fixed', left: '0', top: '0', visibility: 'hidden', width: width + 'px', fontSize: size + 'px' });
+  document.body.appendChild(el);
+  const lines = [];
+  let wide = 0;
   for (const para of text.split('\n')) {
-    let line = '';
-    for (const { segment: ch } of seg.segment(para)) {
-      if (line && measureCtx.measureText(line + ch).width > width) {
-        const sp = line.lastIndexOf(' ');
-        if (sp > 0 && ch !== ' ') { out.push(line.slice(0, sp)); line = line.slice(sp + 1) + ch; }
-        else { out.push(line); line = ch === ' ' ? '' : ch; }
-      } else line += ch;
+    el.textContent = para;
+    let from = 0, top = null;
+    for (const { segment, index } of seg.segment(para)) {
+      r.setStart(el.firstChild, index);
+      r.setEnd(el.firstChild, index + segment.length);
+      const b = [...r.getClientRects()].pop();
+      if (!b) continue;
+      if (top !== null && b.top > top + size * 0.6) { lines.push(para.slice(from, index).trimEnd()); from = index; }
+      top = b.top;
+      wide = Math.max(wide, Math.min(b.right, width));
     }
-    out.push(line);
+    lines.push(para.slice(from).trimEnd());
   }
-  return out;
+  el.remove();
+  return { lines, wide };
 }
 function commitBoxEditor(cancel) {
   const ed = annEditor;
   if (!ed) return;
   annEditor = null;
   ed.el.remove();
-  const text = ed.el.value.replace(/\s+$/, '');
-  if (cancel || !text.trim()) return;
-  const pad = ed.size * 0.15, wPt = ed.w / ed.vp.scale;
-  const lines = wrapText(text, `${ed.size}px ${ANN_FONT}`, wPt - 2 * pad);
+  const text = ed.el.value.replace(/\s+$/, ''), { x, y, w, vp, was } = ed, note = ed.type === 'note';
+  if (was && (cancel || text === was.text || !text.trim())) {
+    if (was.ref && !was.shape) annPatch(true);
+    drawMarks();
+    if (!cancel && !text.trim()) annDelete(was);     // all its words taken out: the note goes
+    return;
+  }
+  if (cancel || !text.trim()) { drawMarks(); return; }
+  if (note) {
+    const made = noteShape(text, vp, x, y);
+    if (!was) queueAnn({ kind: 'add', page: ed.num, ...made }, ed.d);
+    else if (was.op) annSwap(ed.d, was.op, { ...was.op, ...made });
+    else if (was.a.subtype === 'Text') queueAnn({ kind: 'edit', ref: was.ref, page: ed.num, text, old: was.text }, ed.d);
+    else {
+      const [x0, y0, x1, y1] = vp.convertToViewportRectangle(was.rect);
+      queueAnn({ kind: 'edit', ref: was.ref, page: ed.num, as: made, old: noteShape(was.text, vp, Math.min(x0, x1), Math.min(y0, y1)) }, ed.d);
+    }
+    return;
+  }
+  const pad = boxPad(ed), wPt = w / vp.scale;
+  const { lines } = wrapText(text, ed.size, wPt - 2 * pad);
   const hPt = lines.length * ed.size * 1.3 + 2 * pad;
-  const { x, y, w, vp } = ed;
   queueAnn({ kind: 'add', type: 'box', page: ed.num, color: ed.color, opacity: ed.opacity, size: ed.size, text, lines, wPt, hPt,
     cm: screenSquare(vp, [x, y], [x + w, y], [x, y + hPt * vp.scale]) }, ed.d);
 }
 
-// 文字批注: a small window by the note, to write it, read it, change it or delete it
-function openNotePop(note, anchor) {
-  closeNotePop(true);
-  const d = activeDoc();
-  annNote = { ...note, d, num: note.num || state.currentPage, editing: !note.ref };
-  renderNotePop();
-  if (!note.ref && annView) {                      // where the new note goes, until it is saved
-    const c = cmCorners(note.cm), P = (x, y) => annView.vp.convertToViewportPoint(x, y).join(',');
-    const live = $('#annLayer .ann-live');
-    if (live) live.innerHTML = `<polygon fill="#fbd140" stroke="#735400" stroke-width="1" points="${P(c[0], c[1])} ${P(c[2], c[3])} ${P(c[6], c[7])} ${P(c[4], c[5])}"/>`;
-  }
-  const pop = $('#annNotePop');
-  pop.hidden = false;
-  const left = Math.max(8, Math.min(anchor.right + 8, window.innerWidth - pop.offsetWidth - 8));
-  const top = Math.max(8, Math.min(anchor.top, window.innerHeight - pop.offsetHeight - 8));
-  Object.assign(pop.style, { left: left + 'px', top: top + 'px' });
-  if (annNote.editing) setTimeout(() => $('#anpEdit').focus(), 0);
-}
-function renderNotePop() {
-  const n = annNote;
-  $('#anpText').hidden = n.editing;
-  $('#anpText').textContent = n.text || '';
-  $('#anpEdit').hidden = !n.editing;
-  if (n.editing) $('#anpEdit').value = n.text || '';
-  const act = $('#anpActions');
-  act.innerHTML = '';
-  const add = (label, run, cls = '') => { const b = document.createElement('button'); b.className = 'btn small ' + cls; b.textContent = label; b.addEventListener('click', run); act.appendChild(b); };
-  if (n.editing) {
-    add(t('取消'), () => closeNotePop(false));
-    add(t('保存'), () => closeNotePop(true), 'primary');
-  } else {
-    add(t('删除'), () => { const ref = n.ref; closeNotePop(false); queueAnn({ kind: 'del', ref }, n.d); }, 'danger');
-    add(t('编辑'), () => { n.editing = true; renderNotePop(); $('#anpEdit').focus(); });
-    add(t('关闭'), () => closeNotePop(false), 'primary');
-  }
-}
-// save: what is written is kept (a click elsewhere keeps it too); otherwise dropped
-function closeNotePop(save) {
-  const n = annNote;
-  if (!n) return;
-  annNote = null;
-  $('#anpEdit').blur();                            // Ctrl+Z and the keys go back to the page
-  $('#annNotePop').hidden = true;
-  const live = $('#annLayer .ann-live');
-  if (live && !n.ref) live.innerHTML = '';
-  if (!save || !n.editing) return;
-  const text = $('#anpEdit').value.replace(/\s+$/, '');
-  if (n.ref) { if (text !== (n.text || '')) queueAnn({ kind: 'edit', ref: n.ref, text, old: n.text || '' }, n.d); }
-  else if (text.trim()) queueAnn({ kind: 'add', type: 'note', page: n.num, color: '#fbd140', opacity: 1, text, cm: n.cm }, n.d);
-}
-$('#anpEdit').addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeNotePop(false); }
-  else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); closeNotePop(true); }
-});
-
-// Right-click on an annotation (any program's, or one made here and not saved yet): the smallest one under the pointer
-function annAt(e) {
-  const d = activeDoc();
-  if (!annView || !e || !d) return null;
+// The annotation under the pointer (any program's, or one made here and not saved yet): the smallest one. on (the element
+// pressed): a click picks it, so a drawing only on its line, and nothing locked or as large as the page (a watermark).
+function annAt(e, on) {
+  const el = on || (e && e.target), words = el && el.closest && el.closest('.ann-words');
+  if (!annView || !e) return null;
+  if (words) return annItems().find((it) => it.ref === words.dataset.ref) || null;
   const c = $('#pageCanvas').getBoundingClientRect(), { vp } = annView;
   if (e.clientX < c.left || e.clientX > c.right || e.clientY < c.top || e.clientY > c.bottom) return null;
   const [px, py] = vp.convertToPdfPoint((e.clientX - c.left) * vp.width / c.width, (e.clientY - c.top) * vp.height / c.height);
   let best = null, least = Infinity;
-  const pending = (d.annOps || []).filter((o) => o.kind === 'add' && !o.taken && o.page === annView.num).map((o) => {
-    const p = o.quads ? o.quads.flat() : o.points || cmCorners(o.cm), xs = p.filter((_, i) => i % 2 === 0), ys = p.filter((_, i) => i % 2 === 1);
-    const pad = (o.width || 0) / 2;
-    return { pending: o, rect: [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad] };
-  });
-  for (const a of [...annList, ...pending]) {
-    const [x0, y0, x1, y1] = a.rect;
+  for (const it of annItems()) {
+    const [x0, y0, x1, y1] = it.rect, area = Math.abs((x1 - x0) * (y1 - y0));
     if (px < Math.min(x0, x1) - 2 || px > Math.max(x0, x1) + 2 || py < Math.min(y0, y1) - 2 || py > Math.max(y0, y1) + 2) continue;
-    const area = Math.abs((x1 - x0) * (y1 - y0));
-    if (area < least) { least = area; best = a; }
+    if (on && it.a && it.a.subtype !== 'Text' && (it.a.annotationFlags & (2 | 32 | 64 | 128) || area * vp.scale * vp.scale > vp.width * vp.height * 0.8)) continue;
+    if (on && !onLine(it, px, py, 5 / vp.scale)) continue;
+    const rank = area + ((it.a ? it.a.subtype === 'Highlight' : it.op.quads) ? 1e9 : 0);    // (a highlight is see-through: what lies on it goes first)
+    if (rank < least) { least = rank; best = it; }
   }
   return best;
+}
+function onLine(it, px, py, near) {
+  const lines = it.op ? it.op.points && [it.op.points] : it.a.inkLists && it.a.inkLists.map((l) => l.flatMap((p) => [p.x + it.rect[0] - it.a.rect[0], p.y + it.rect[1] - it.a.rect[1]]));
+  if (!lines) return true;
+  const r = (it.op ? it.op.width : (it.a.borderStyle && it.a.borderStyle.width) || 1) / 2 + near;
+  return lines.some((l) => {
+    for (let i = 0; i < l.length; i += 2) {
+      const [x, y] = [l[i], l[i + 1]], dx = (i + 2 < l.length ? l[i + 2] : x) - x, dy = (i + 2 < l.length ? l[i + 3] : y) - y, len = dx * dx + dy * dy;
+      const k = len ? Math.max(0, Math.min(1, ((px - x) * dx + (py - y) * dy) / len)) : 0;
+      if (Math.hypot(px - x - k * dx, py - y - k * dy) <= r) return true;
+    }
+    return false;
+  });
 }
 // Ctrl+Z: the last step goes, one at a time, back to the document as it was opened. A step not saved yet simply goes;
 // a saved one is undone by a change that, like any other, goes into the file with the next 保存.
@@ -5257,6 +5536,14 @@ function annUndo() {
   while (steps.length) {
     const op = steps.pop();
     if (op.kind === 'drop') { d.annOps.push(op.op); annChanged(d, false); return true; }
+    if (op.kind === 'swap') {
+      const { from, to } = op;
+      if (to.saved) { Object.assign(from, { saved: true, ref: to.ref }); queueAnn({ kind: 'edit', ref: to.ref, page: to.page, as: from }, d, true); return true; }
+      if (!d.annOps.includes(to)) continue;
+      d.annOps = d.annOps.map((o) => (o === to ? from : o));
+      annChanged(d, false);
+      return true;
+    }
     if (!op.saved) {
       if (!d.annOps.includes(op)) continue;           // (already gone)
       d.annOps = d.annOps.filter((o) => o !== op);
@@ -5264,7 +5551,8 @@ function annUndo() {
       return true;
     }
     const back = op.kind === 'add' ? { kind: 'del', ref: op.ref }
-      : op.kind === 'edit' ? { kind: 'edit', ref: op.ref, text: op.old || '' }
+      : op.kind === 'edit' ? { kind: 'edit', ref: op.ref, page: op.page, [op.as ? 'as' : 'text']: op.old || '' }
+      : op.kind === 'move' ? { kind: 'move', ref: op.ref, page: op.page, dx: -op.dx, dy: -op.dy, shape: shiftShape(op.shape, -op.dx, -op.dy) }
       : { kind: 'restore', ref: op.ref, popup: op.popup, at: op.at, look: op.look };
     if (!back.ref) continue;
     const put = back.kind === 'del' && d.annOps.find((o) => o.kind === 'restore' && o.ref === back.ref && !o.taken);
@@ -5278,9 +5566,12 @@ document.addEventListener('keydown', (e) => {
   if (state.mode !== 'view' || !state.pdfDoc) return;
   if (e.key === 'Escape') {
     if (!$('#annPop').hidden) { $('#annPop').hidden = true; e.preventDefault(); }
-    else if (annTool && !annEditor && !annNote && ctxEl.hidden) { setAnnTool(null); e.preventDefault(); }
+    else if (annDrag) { annDragEnd(true); e.preventDefault(); }
+    else if (annSel && !annEditor && ctxEl.hidden) { annSelect(null); e.preventDefault(); }
+    else if (annTool && !annEditor && ctxEl.hidden) { setAnnTool(null); e.preventDefault(); }
     return;
   }
+  if (e.key === 'Delete' && annSel && !annDrag && $('#askDlg').hidden && !e.target.closest('input, textarea, select')) { annDelete(annChosen()); e.preventDefault(); return; }
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
   if (e.target.closest && e.target.closest('input, textarea, select')) return;
   if (annUndo()) e.preventDefault();
@@ -5288,7 +5579,7 @@ document.addEventListener('keydown', (e) => {
 
 // Into the PDF (保存, with pdf-lib): each new one is an annotation with its own picture of itself (appearance), drawn the
 // same in every program (op.ref: where it went); a deleted one leaves the page's list (op.at: which page); a changed
-// note gets its new words; one put back by Ctrl+Z goes back on its page.
+// one gets its new words or look, a moved one its new place; one put back by Ctrl+Z goes back on its page.
 async function applyAnnots(pdf, ops) {
   const L = PDFLib, ctx = pdf.context, now = new Date();
   const refOf = (s) => { const m = /^(\d+)R(\d*)$/.exec(s || ''); return m ? L.PDFRef.of(+m[1], +(m[2] || 0)) : null; };
@@ -5304,7 +5595,7 @@ async function applyAnnots(pdf, ops) {
       if (back.length && op.at >= 0 && op.at < pdf.getPageCount()) back.forEach((r) => pdf.getPage(op.at).node.addAnnot(r));
       continue;
     }
-    if (op.kind === 'del' || op.kind === 'edit') {
+    if (op.kind !== 'add') {
       const m = /^(\d+)R(\d*)$/.exec(op.ref || '');
       if (!m) continue;
       const num = +m[1], gen = +(m[2] || 0);
@@ -5315,8 +5606,21 @@ async function applyAnnots(pdf, ops) {
           const r = annots.get(i);
           if (!(r instanceof L.PDFRef) || r.objectNumber !== num || r.generationNumber !== gen) continue;
           const dict = ctx.lookup(r);
-          if (op.kind === 'edit') {
-            if (dict instanceof L.PDFDict) { dict.set(L.PDFName.of('Contents'), text(op.text)); dict.set(L.PDFName.of('M'), L.PDFString.fromDate(now)); }
+          if (op.kind !== 'del') {
+            if (!(dict instanceof L.PDFDict)) break;
+            const set = (k, v) => dict.set(L.PDFName.of(k), ctx.obj(v));
+            if (op.kind === 'move') {               // (its own picture of itself is laid over /Rect, so it needs no change)
+              const moved = (arr) => ctx.obj(arr.asArray().map((v, k) => {
+                const at = ctx.lookup(v);
+                return at instanceof L.PDFArray ? moved(at) : at instanceof L.PDFNumber ? f(at.asNumber() + (k % 2 ? op.dy : op.dx)) : v;
+              }));
+              for (const k of ['Rect', 'QuadPoints', 'InkList', 'Vertices', 'L', 'CL']) {
+                const arr = dict.lookup(L.PDFName.of(k));
+                if (arr instanceof L.PDFArray) set(k, moved(arr));
+              }
+            } else if (op.as) for (const [k, v] of Object.entries(await annEntries(op.as))) set(k, v);
+            else set('Contents', text(op.text));
+            set('M', L.PDFString.fromDate(now));
             break;
           }
           annots.remove(i);                         // (the object stays in the file: Ctrl+Z can put it back)
@@ -5329,6 +5633,13 @@ async function applyAnnots(pdf, ops) {
       }
       continue;
     }
+    const ref = ctx.register(ctx.obj({ Type: 'Annot', F: 4, ...(await annEntries(op)),
+      NM: text(`gr-${now.getTime().toString(36)}-${op.uid}`), M: L.PDFString.fromDate(now), CreationDate: L.PDFString.fromDate(now) }));
+    pdf.getPage(op.page - 1).node.addAnnot(ref);
+    op.ref = refText(ref);
+  }
+  // What a mark is in the file
+  async function annEntries(op) {
     // (the opacity is in the appearance only, not in /CA, which programs would apply to it a second time)
     const color = hexRgb(op.color), rgb = color.join(' '), alpha = +(op.opacity ?? 1).toFixed(2);
     let sub, rect, content, res = {}, extra = {};
@@ -5348,38 +5659,35 @@ async function applyAnnots(pdf, ops) {
       content = `/GS0 gs ${rgb} RG ${op.width} w 1 J 1 j\n${path} S`;
       res = { ExtGState: { GS0: { Type: 'ExtGState', ca: alpha, CA: alpha } } };
       extra = { InkList: [p], BS: { W: op.width } };
-    } else if (op.type === 'note') {
-      sub = 'Text';
-      rect = bbox(cmCorners(op.cm));
-      content = `q ${op.cm.map(f).join(' ')} cm\n0.984 0.82 0.25 rg 0.45 0.33 0 RG 0.06 w\n` +
-        '0.06 0.3 m 0.94 0.3 l 0.94 0.94 l 0.06 0.94 l h B\n0.26 0.3 m 0.2 0.06 l 0.48 0.3 l B\n' +
-        '0.2 0.77 m 0.8 0.77 l 0.2 0.62 m 0.8 0.62 l 0.2 0.47 m 0.62 0.47 l S\nQ';
-      extra = { Name: 'Comment', Contents: text(op.text), Open: false };
     } else {
       sub = 'FreeText';
       const img = await pdf.embedPng(await textBoxPng(op));
       rect = bbox(cmCorners(op.cm));
       content = `q /GS0 gs ${op.cm.map(f).join(' ')} cm /Im0 Do Q`;
       res = { XObject: { Im0: img.ref }, ExtGState: { GS0: { Type: 'ExtGState', ca: alpha, CA: alpha } } };
-      extra = { Contents: text(op.text), DA: L.PDFString.of(`/Helv ${op.size} Tf ${rgb} rg`), BS: { W: 0 } };
+      extra = { Contents: text(op.text), DA: L.PDFString.of(`/Helv ${op.size} Tf ${op.type === 'note' ? hexRgb(NOTE.ink).join(' ') : rgb} rg`), BS: { W: 0 } };
     }
     const ap = ctx.register(ctx.flateStream(content, { Type: 'XObject', Subtype: 'Form', BBox: rect, Resources: res }));
-    const dict = ctx.obj({ Type: 'Annot', Subtype: sub, Rect: rect, F: 4, C: color, AP: { N: ap },
-      NM: text(`gr-${now.getTime().toString(36)}-${op.uid}`), M: L.PDFString.fromDate(now), CreationDate: L.PDFString.fromDate(now), ...extra });
-    const ref = ctx.register(dict);
-    pdf.getPage(op.page - 1).node.addAnnot(ref);
-    op.ref = refText(ref);
+    return { Subtype: sub, Rect: rect, C: color, AP: { N: ap }, ...extra };
   }
 }
-// A text box's words as a picture, 4 pixels a point (288 dpi): any language prints as written, with no font to embed.
+// A text box's or a note's words as a picture, 4 pixels a point (288 dpi): any language prints as written, with no font to embed.
 async function textBoxPng(op) {
-  const k = 4, pad = op.size * 0.15 * k, fs = op.size * k;
+  const note = op.type === 'note', k = note ? 48 / op.size : 4, pad = boxPad(op) * k, fs = op.size * k;   // (a note on a large page: as sharp as on A4)
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(op.wPt * k));
   c.height = Math.max(1, Math.round(op.hPt * k));
   const g = c.getContext('2d');
+  if (note) {
+    g.fillStyle = NOTE.back;
+    g.fillRect(0, 0, c.width, c.height);
+    g.strokeStyle = NOTE.edge;
+    g.lineWidth = 4;
+    g.strokeRect(2, 2, c.width - 4, c.height - 4);
+  }
   g.font = `${fs}px ${ANN_FONT}`;
-  g.fillStyle = op.color;
+  g.textRendering = 'geometricPrecision';
+  g.fillStyle = note ? NOTE.ink : op.color;
   g.textBaseline = 'middle';
   op.lines.forEach((line, i) => g.fillText(line, pad, pad + (i + 0.5) * fs * 1.3));
   const blob = await new Promise((res) => c.toBlob(res, 'image/png'));

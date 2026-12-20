@@ -379,6 +379,7 @@ const TEXTS = {
   '输入文字': ['Type here', 'พิมพ์ข้อความ'],
   '写下批注…': ['Write a note…', 'เขียนโน้ต…'],
   '编辑': ['Edit', 'แก้ไข'],
+  '拖动可以移动，按 Delete 删除': ['Drag to move it, press Delete to remove it', 'ลากเพื่อย้าย กด Delete เพื่อลบ'],
   '删除这个批注': ['Delete this annotation', 'ลบคำอธิบายประกอบนี้'],
   '不能加批注': ["Can't annotate", 'เพิ่มคำอธิบายประกอบไม่ได้'],
   '有密码的 PDF 不能在这里加批注（保存时会去掉它的密码）。': ["A password-protected PDF can't be annotated here (saving would remove its password).", 'PDF ที่มีรหัสผ่านเพิ่มคำอธิบายประกอบที่นี่ไม่ได้ (การบันทึกจะทำให้รหัสผ่านหายไป)'],
