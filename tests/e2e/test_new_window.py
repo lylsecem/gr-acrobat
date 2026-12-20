@@ -40,13 +40,14 @@ def titled(pid, title):
 
 
 def shown(pid):
-    """The program's windows on screen (Windows)."""
+    """The program's windows on screen (Windows). Not a tooltip, which clicks go through (WS_EX_TRANSPARENT): one comes up
+    when the real mouse happens to rest over the test's window."""
     u = ctypes.windll.user32
     found = []
     def each(hwnd, _):
         owner = ctypes.c_ulong()
         u.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value == pid and u.IsWindowVisible(hwnd):
+        if owner.value == pid and u.IsWindowVisible(hwnd) and not u.GetWindowLongW(hwnd, -20) & 0x20:
             found.append(hwnd)
         return True
     u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(each), 0)
