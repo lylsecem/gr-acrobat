@@ -1,3 +1,5 @@
-3.4.1
-- A new print window, laid out like WPS's: choose the printer (Properties opens the printer's own settings), copies and greyscale; the current page, all pages or chosen pages, odd or even pages only, reverse order; fit to printable area, actual size, shrink oversized pages or a custom scale; several pages per sheet (2, 4, 6, 9, 16) or a booklet; two-sided printing, paper size and orientation. A preview on the right shows each sheet as it will print.
-- Fixed: on some forms (certificates of origin, for example) the filled-in text uses a font that is not in the file (SimSun) and showed as blank. It now shows.
+3.5.0
+- Drag a document's tab out of the window to open it in a window of its own, to compare two documents side by side (as in WPS); drag the tab onto another window's tab bar to put it back in that window.
+- Annotations: click one and a dashed frame appears; drag it somewhere else, or remove it with its Delete button or the Delete key, saved or not. A note's words now show on the page as you type them; double-click to change them.
+- Thai in a text box wraps between words instead of breaking a word in two.
+- PDFs that are one large picture per page (mind maps exported from ProcessOn, for example) open much faster, and the program starts about 0.3 seconds sooner.
